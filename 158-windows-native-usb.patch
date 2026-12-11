@@ -1,0 +1,2716 @@
+diff --git a/README.md b/README.md
+index 2439288..48f7cb8 100644
+--- a/README.md
++++ b/README.md
+@@ -140,6 +140,14 @@ the same time and Android asks for the same code), and apps that talk over RFCOM
+ serial port terminals, OBD-II adapters and the companion apps of headphones, reach them. Audio
+ and hands-free stay with Windows.
+ 
++**USB devices** (optional): start WSA, then choose **Android › USB devices** (**Ctrl+U**).
++Select one FIDO HID interface or a USB CDC-ACM serial port handled by Windows' own usbser
++driver. Confirm the connection, then grant the Android app USB access if prompted. Closing
++the window keeps the interface connected. Reopen it and choose **Disconnect** to give it
++back to Windows. Other interfaces, including OTP and smart-card functions, stay in Windows.
++See [supported devices and testing](src/usb/README.md). Both the signed host and a matching
++Android release with the USB service are required.
++
+ **4. Root for Android apps** (optional, off by default): menu **Android › Root and Windows Hello › Root for apps**, or
+ 
+ ```
+diff --git a/WSA-Next.vcxproj b/WSA-Next.vcxproj
+index c3a2337..707c1a4 100644
+--- a/WSA-Next.vcxproj
++++ b/WSA-Next.vcxproj
+@@ -95,6 +95,9 @@
+     <ClCompile Include="src\host\Registration.cpp" />
+     <ClCompile Include="src\host\Identity.cpp" />
+     <ClCompile Include="src\host\Folders.cpp" />
++    <ClCompile Include="src\usb\UsbBridge.cpp" />
++    <ClCompile Include="src\usb\Exporter.cpp" />
++    <ClCompile Include="src\usb\Inventory.cpp" />
+     <ClCompile Include="src\host\Share.cpp" />
+     <ClCompile Include="src\host\Tray.cpp" />
+     <ClCompile Include="src\host\LastWindow.cpp" />
+@@ -142,6 +145,7 @@
+     <ClCompile Include="src\core\KernelSu.cpp" />
+     <ClCompile Include="src\host\Updates.cpp" />
+     <ClCompile Include="src\gui\Dialogs.cpp" />
++    <ClCompile Include="src\gui\UsbDialog.cpp" />
+     <ClCompile Include="src\gui\ApkDialog.cpp" />
+     <ClCompile Include="src\gui\ShareMenu.cpp" />
+     <ClCompile Include="src\gui\AppsPanel.cpp" />
+@@ -201,6 +205,9 @@
+     <ClInclude Include="src\host\Registration.h" />
+     <ClInclude Include="src\host\Identity.h" />
+     <ClInclude Include="src\host\Folders.h" />
++    <ClInclude Include="src\usb\UsbBridge.h" />
++    <ClInclude Include="src\usb\Device.h" />
++    <ClInclude Include="src\usb\Exporter.h" />
+     <ClInclude Include="src\host\Share.h" />
+     <ClInclude Include="src\host\Tray.h" />
+     <ClInclude Include="src\host\LastWindow.h" />
+@@ -252,6 +259,7 @@
+     <ClInclude Include="src\core\Update.h" />
+     <ClInclude Include="src\host\Updates.h" />
+     <ClInclude Include="src\gui\Dialogs.h" />
++    <ClInclude Include="src\gui\UsbDialog.h" />
+     <ClInclude Include="src\gui\ApkDialog.h" />
+     <ClInclude Include="src\gui\ShareMenu.h" />
+     <ClInclude Include="src\gui\AppsPanel.h" />
+diff --git a/WSA-Next.vcxproj.filters b/WSA-Next.vcxproj.filters
+index 9393d93..e2a36b9 100644
+--- a/WSA-Next.vcxproj.filters
++++ b/WSA-Next.vcxproj.filters
+@@ -31,6 +31,7 @@
+     <ClCompile Include="src\core\ApkStore.cpp"><Filter>Core</Filter></ClCompile>
+     <ClCompile Include="src\core\KernelSu.cpp"><Filter>Core</Filter></ClCompile>
+     <ClCompile Include="src\gui\Dialogs.cpp"><Filter>GUI</Filter></ClCompile>
++    <ClCompile Include="src\gui\UsbDialog.cpp"><Filter>GUI</Filter></ClCompile>
+     <ClCompile Include="src\gui\ApkDialog.cpp"><Filter>GUI</Filter></ClCompile>
+     <ClCompile Include="src\gui\ShareMenu.cpp"><Filter>GUI</Filter></ClCompile>
+     <ClCompile Include="src\gui\AppsPanel.cpp"><Filter>GUI</Filter></ClCompile>
+@@ -79,6 +80,7 @@
+     <ClInclude Include="src\core\ApkStore.h"><Filter>Core</Filter></ClInclude>
+     <ClInclude Include="src\core\KernelSu.h"><Filter>Core</Filter></ClInclude>
+     <ClInclude Include="src\gui\Dialogs.h"><Filter>GUI</Filter></ClInclude>
++    <ClInclude Include="src\gui\UsbDialog.h"><Filter>GUI</Filter></ClInclude>
+     <ClInclude Include="src\gui\ApkDialog.h"><Filter>GUI</Filter></ClInclude>
+     <ClInclude Include="src\gui\ShareMenu.h"><Filter>GUI</Filter></ClInclude>
+     <ClInclude Include="src\gui\AppsPanel.h"><Filter>GUI</Filter></ClInclude>
+@@ -164,7 +166,13 @@
+     <ClCompile Include="src\host\Identity.cpp"><Filter>Host</Filter></ClCompile>
+     <ClInclude Include="src\host\Identity.h"><Filter>Host</Filter></ClInclude>
+     <ClCompile Include="src\host\Folders.cpp"><Filter>Host</Filter></ClCompile>
++    <ClCompile Include="src\usb\UsbBridge.cpp"><Filter>Host</Filter></ClCompile>
++    <ClCompile Include="src\usb\Exporter.cpp"><Filter>Host</Filter></ClCompile>
++    <ClCompile Include="src\usb\Inventory.cpp"><Filter>Host</Filter></ClCompile>
+     <ClInclude Include="src\host\Folders.h"><Filter>Host</Filter></ClInclude>
++    <ClInclude Include="src\usb\UsbBridge.h"><Filter>Host</Filter></ClInclude>
++    <ClInclude Include="src\usb\Device.h"><Filter>Host</Filter></ClInclude>
++    <ClInclude Include="src\usb\Exporter.h"><Filter>Host</Filter></ClInclude>
+     <ClCompile Include="src\host\Share.cpp"><Filter>Host</Filter></ClCompile>
+     <ClInclude Include="src\host\Share.h"><Filter>Host</Filter></ClInclude>
+     <ClCompile Include="src\host\Tray.cpp"><Filter>Host</Filter></ClCompile>
+diff --git a/src/gui/AppsPanel.cpp b/src/gui/AppsPanel.cpp
+index 495d3b3..08c334b 100644
+--- a/src/gui/AppsPanel.cpp
++++ b/src/gui/AppsPanel.cpp
+@@ -588,11 +588,8 @@ void AppsPanel::PaintRow(Canvas& c, std::size_t index) {
+     const bool hot = m_hot.what != Hit::None && m_hot.row == index && m_hot.what != Hit::Refresh && m_hot.what != Hit::Close &&
+                      m_hot.what != Hit::Search && m_hot.what != Hit::Drop;
+     const D2D1_RECT_F box{f.F(6), y + f.F(2), W - f.F(12), y + row.height - f.F(2)};
+-    if (selected) c.Fill(box, m_focused ? Color::Selected : Color::Hover, f.F(4));
+-    else if (hot) c.Fill(box, Color::Hover, f.F(4));
++    DrawListSelection(c, box, selected, m_focused, hot, !m_known ? Color::Text2 : app.user ? Color::AccentText : Color::Bluetooth);
+     const float mid = y + row.height / 2;
+-    // The selection's mark in the app's own accent: green the user's, blue Android's.
+-    if (selected) c.Fill({box.left, mid - f.F(8), box.left + f.F(3), mid + f.F(8)}, !m_known ? Color::Text2 : app.user ? Color::AccentText : Color::Bluetooth, f.F(1.5f));
+ 
+     const float iconLeft = std::round(f.F(18)), iconTop = std::round(mid - static_cast<float>(m_iconPx) / 2);
+     const D2D1_RECT_F iconRect{iconLeft, iconTop, iconLeft + static_cast<float>(m_iconPx), iconTop + static_cast<float>(m_iconPx)};
+diff --git a/src/gui/Dialogs.cpp b/src/gui/Dialogs.cpp
+index 95efba0..f51a8d8 100644
+--- a/src/gui/Dialogs.cpp
++++ b/src/gui/Dialogs.cpp
+@@ -18,7 +18,7 @@ namespace WN::Ui {
+ namespace {
+ 
+ constexpr wchar_t kClass[] = L"WSANext.Dialog";
+-constexpr int kExtra = 3, kFieldBase = 100, kBrowseBase = 200, kMonospace = 300;
++constexpr int kFieldBase = 100, kBrowseBase = 200, kMonospace = 300;
+ 
+ // A layered child (WS_EX_LAYERED, fully opaque) gets a surface of its own: DWM shows its GDI
+ // pixels as they are instead of adding them to the window's Mica backdrop.
+@@ -164,9 +164,10 @@ private:
+             m_looks[b] = {kind, 0, false};
+             m_buttons.push_back(b);
+         };
+-        if (!m_spec.extra.empty()) button(kExtra, m_spec.extra, ButtonKind::Standard);
++        if (!m_spec.extra.empty()) button(kDialogExtra, m_spec.extra, ButtonKind::Standard);
+         button(IDOK, m_spec.ok.empty() ? Text::Get(IDS_OK) : m_spec.ok, ButtonKind::Accent);
+         if (m_spec.cancelButton) button(IDCANCEL, m_spec.cancel.empty() ? Text::Get(IDS_CANCEL) : m_spec.cancel, ButtonKind::Standard);
++        if (m_spec.body) m_spec.body->Build(m_hwnd);
+         Layout();
+     }
+ 
+@@ -210,6 +211,14 @@ private:
+             SendMessageW(m_mono, WM_SETFONT, reinterpret_cast<WPARAM>(m_monoFont.get()), TRUE);
+             y = box.bottom + f.F(12);
+         }
++        if (auto* body = m_spec.body) {
++            const float bottom = y + f.F(static_cast<float>(body->height));
++            body->Layout({static_cast<LONG>(pad), static_cast<LONG>(y), static_cast<LONG>(width - pad),
++                          static_cast<LONG>(bottom)}, m_editFont.get());
++            y = bottom + f.F(10);
++            m_noteRect = {pad, y, width - pad, y + f.F(42)};
++            y += f.F(42);
++        }
+         m_errorRect = {pad, y, width - pad, y + f.F(20)};
+         y += f.F(24);
+         // Footer with the buttons, right-aligned, all the same width.
+@@ -258,6 +267,8 @@ private:
+                     c.Fill(m_monoRect, Color::Control, f.F(4));
+                     c.Stroke(m_monoRect, Color::ControlStroke, f.F(4));
+                 }
++                if (const auto* body = m_spec.body; body && !body->note.empty())
++                    c.Paragraph(body->note, m_noteRect, Font::Body, body->caution ? Color::Caution : Color::Text2);
+                 if (!m_error.empty()) c.Text(m_error, m_errorRect, Font::Caption, Color::Critical);
+                 c.Fill(m_footer, Color::Footer);
+                 c.Line({m_footer.left, m_footer.top + 0.5f}, {m_footer.right, m_footer.top + 0.5f}, Color::FooterLine);
+@@ -335,12 +346,23 @@ private:
+             window(200 + static_cast<int>(i), m_browse[i], {});
+         }
+         window(300, m_mono, m_spec.heading);
++        if (const auto* body = m_spec.body) {
++            int id = 500;
++            for (HWND control : body->controls)
++                if (IsWindowVisible(control)) window(id++, control, {});
++            if (!body->note.empty()) text(4, Access::Role::Text, body->note, m_noteRect);
++        }
+         if (!m_error.empty()) text(3, Access::Role::Text, m_error, m_errorRect);
+         for (std::size_t i = 0; i < m_buttons.size(); ++i) window(400 + static_cast<int>(i), m_buttons[i], {});
+     }
+ 
+     LRESULT Handle(UINT message, WPARAM wParam, LPARAM lParam) {
+         if (LRESULT result = 0; m_access.Handle(message, wParam, lParam, result)) return result;
++        if (m_spec.body && (message == WM_TIMER || message == WM_COMMAND ||
++                            message == WM_NOTIFY || message == WM_CTLCOLORSTATIC || message == WM_CTLCOLORBTN ||
++                            message == WM_MEASUREITEM || message == WM_DRAWITEM)) {
++            if (auto result = m_spec.body->Handle(message, wParam, lParam)) return *result;
++        }
+         switch (message) {
+         case WM_CREATE:
+             Build();
+@@ -390,7 +412,7 @@ private:
+             }
+             if (id == IDOK) Finish(1);
+             else if (id == IDCANCEL) Finish(m_spec.cancelButton ? 0 : 1);
+-            else if (id == kExtra) Finish(2);
++            else if (id == kDialogExtra) Finish(2);
+             return 0;
+         }
+         case WM_CLOSE:
+@@ -409,7 +431,7 @@ private:
+     std::vector<HWND> m_edits, m_browse, m_buttons;
+     HWND m_mono = nullptr;
+     std::unordered_map<HWND, ButtonLook> m_looks;
+-    D2D1_RECT_F m_headingRect{}, m_messageRect{}, m_monoRect{}, m_errorRect{}, m_footer{};
++    D2D1_RECT_F m_headingRect{}, m_messageRect{}, m_monoRect{}, m_errorRect{}, m_noteRect{}, m_footer{};
+     std::vector<D2D1_RECT_F> m_fieldRects, m_labelRects;
+     std::wstring m_error;
+     DialogResult m_result;
+diff --git a/src/gui/Dialogs.h b/src/gui/Dialogs.h
+index 991592e..50d654b 100644
+--- a/src/gui/Dialogs.h
++++ b/src/gui/Dialogs.h
+@@ -16,6 +16,20 @@ struct DialogField {
+     const wchar_t* filter = nullptr;  // "Name\0*.ext\0..." for the Browse button; nullptr = no button
+ };
+ 
++// Optional native controls between the standard message and footer. The caller
++// owns the content for the duration of RunDialog, including the modal loop.
++struct DialogBody {
++    virtual void Build(HWND dialog) = 0;
++    virtual void Layout(RECT bounds, HFONT font) = 0;
++    virtual std::optional<LRESULT> Handle(UINT message, WPARAM wParam, LPARAM lParam) = 0;
++    std::vector<HWND> controls;
++    std::wstring note;
++    bool caution = false;
++    int height = 0;  // DIP
++};
++
++inline constexpr int kDialogExtra = 3;
++
+ struct DialogSpec {
+     std::wstring heading;
+     std::wstring message;       // wrapped paragraph, may be empty
+@@ -27,6 +41,7 @@ struct DialogSpec {
+     std::wstring extra;               // optional third button (result 2)
+     bool danger = false;              // heading in the critical colour
+     int width = 460;                  // DIP
++    DialogBody* body = nullptr;
+     // Returns an error to show (the dialog stays open) or nullopt to accept the values.
+     std::function<std::optional<std::wstring>(const std::vector<std::wstring>&)> validate;
+ };
+diff --git a/src/gui/MainWindowCommands.cpp b/src/gui/MainWindowCommands.cpp
+index ead31a1..38edd94 100644
+--- a/src/gui/MainWindowCommands.cpp
++++ b/src/gui/MainWindowCommands.cpp
+@@ -5,6 +5,7 @@
+ #include "app/Cli.h"
+ #include "apk/Transfer.h"
+ #include "gui/Dialogs.h"
++#include "gui/UsbDialog.h"
+ #include "bluetooth/Log.h"
+ #include "host/Folders.h"
+ #include "host/Host.h"
+@@ -164,6 +165,7 @@ void MainWindow::OnCommand(UINT id, UINT /*code*/, HWND /*control*/) {
+         });
+         break;
+     }
++    case CmdUsbDevices: ShowUsbDialog(m_hwnd); break;
+     case CmdAndroidSettings:
+     case CmdAndroidFiles:
+         if (auto r = id == CmdAndroidFiles ? Install::LaunchAndroidFiles() : Install::LaunchAndroidSettings(); !r) {
+diff --git a/src/gui/MainWindowDetail.h b/src/gui/MainWindowDetail.h
+index 487416d..c1d30f3 100644
+--- a/src/gui/MainWindowDetail.h
++++ b/src/gui/MainWindowDetail.h
+@@ -77,12 +77,13 @@ enum Command : UINT {
+     CmdWindowsDrives,       // Android > Windows drives in Android (Host::SetWindowsDrives, host/Folders.h)
+     CmdWindowsFolderAdd,    // Android > Windows folders in Android > Add a folder (Host::AddWindowsFolder)
+     CmdAndroidProxy,        // Android > Android uses the Windows proxy (Host::SetAndroidProxy, D#112)
++    CmdUsbDevices,         // Android > USB devices
+     CmdLanguageAuto = 1100, CmdLanguageFirst,  // View > language: automatic, then one per available language
+     CmdLanguageLast = 1199,
+     CmdWindowsFolderFirst = 1200,  // ... > Windows folders in Android: one per folder shared (a click removes it)
+     CmdWindowsFolderLast = 1263,
+ };
+-static_assert(CmdWindowsFolderAdd < CmdLanguageAuto);
++static_assert(CmdUsbDevices < CmdLanguageAuto);
+ inline constexpr int kIdLog = 2001;
+ inline constexpr int kIdApps = 2002;
+ 
+diff --git a/src/gui/MainWindowMenus.cpp b/src/gui/MainWindowMenus.cpp
+index b9a7b26..4125f38 100644
+--- a/src/gui/MainWindowMenus.cpp
++++ b/src/gui/MainWindowMenus.cpp
+@@ -59,6 +59,7 @@ void MainWindow::BuildMenus() {
+     HMENU android = m.AddMenu(Text::Get(IDS_MENU_ANDROID));
+     item(android, CmdAndroidSettings, IDS_MI_ANDROID_SETTINGS);
+     item(android, CmdAndroidFiles, IDS_MI_ANDROID_FILES);
++    m.AddItem(android, CmdUsbDevices, Text::Get(IDS_USB_TITLE) + L"…", L"Ctrl+U");
+     m.AddSeparator(android);
+ 
+     HMENU play = m.AddSubmenu(android, L"Google Play");  // a product name, the same in every language
+@@ -188,6 +189,7 @@ void MainWindow::BuildAccelerators() {
+         {FVIRTKEY | FCONTROL, 'I', CmdInstall}, {FVIRTKEY, VK_F5, CmdCheck},          {FVIRTKEY | FCONTROL, 'R', CmdLaunch},
+         {FVIRTKEY | FCONTROL, 'O', CmdInstallApk}, {FVIRTKEY | FCONTROL, 'P', CmdApps},
+         {FVIRTKEY | FCONTROL, 'Q', CmdExit},    {FVIRTKEY | FCONTROL, 'E', CmdSourceCustom}, {FVIRTKEY | FCONTROL, 'L', CmdViewLog},
++        {FVIRTKEY | FCONTROL, 'U', CmdUsbDevices},
+         {FVIRTKEY, VK_F1, CmdHelpCli},          {FVIRTKEY | FCONTROL, 'B', CmdBtStart},      {FVIRTKEY | FCONTROL | FSHIFT, 'R', CmdStopWsa},
+     };
+     m_accel.reset(CreateAcceleratorTableW(keys, static_cast<int>(std::size(keys))));
+diff --git a/src/gui/MainWindowState.cpp b/src/gui/MainWindowState.cpp
+index 0487ff8..10a98cf 100644
+--- a/src/gui/MainWindowState.cpp
++++ b/src/gui/MainWindowState.cpp
+@@ -213,6 +213,7 @@ bool MainWindow::Can(UINT command) const {
+     case CmdRefreshGooglePlay: return !m_busy && ShowsGooglePlay() && m_system && m_system->package;
+     case CmdCheck: return idle;
+     case CmdLaunch: return !m_busy && m_system && m_system->package;
++    case CmdUsbDevices: return !m_busy && !m_removing;  // inventory has no guest prerequisite
+     case CmdAndroidSettings:
+     case CmdAndroidFiles: return !m_busy && m_system && m_system->package;
+     case CmdKeepRunning: return !m_removing && m_system && m_system->package;  // WSA's own setting
+diff --git a/src/gui/UsbDialog.cpp b/src/gui/UsbDialog.cpp
+new file mode 100644
+index 0000000..e4f935e
+--- /dev/null
++++ b/src/gui/UsbDialog.cpp
+@@ -0,0 +1,336 @@
++// The background host owns the transfer. This dialog only reads its state and sends requests.
++#include "gui/UsbDialog.h"
++#include "gui/Dialogs.h"
++#include "gui/Widgets.h"
++#include "host/Guest.h"
++#include "support/Handle.h"
++#include "support/Text.h"
++#include "usb/Device.h"
++#include <CommCtrl.h>
++#include <uxtheme.h>
++#include <dwmapi.h>
++#include <algorithm>
++#include <array>
++#include <format>
++
++#pragma comment(lib, "comctl32.lib")
++#pragma comment(lib, "uxtheme.lib")
++
++namespace WN::Ui {
++namespace {
++using Text::Get;
++using Usb::Device;
++using Usb::State;
++constexpr UINT_PTR kTimer = 1;
++
++bool Supported(const Device& d) {
++    return !d.path.empty() && (d.kind == Usb::Kind::Fido || d.kind == Usb::Kind::Serial);
++}
++
++std::array<std::wstring, 4> Columns() {
++    return {Get(IDS_USB_DESCRIPTION), Get(IDS_USB_PORT), L"VID:PID", Get(IDS_USB_TYPE)};
++}
++
++std::array<std::wstring, 4> Cells(const Device& d) {
++    return {d.name.empty() ? Get(IDS_UNKNOWN) : d.name, d.location.empty() ? L"—" : d.location,
++            d.vid ? std::format(L"{:04X}:{:04X}", d.vid, d.pid) : L"—",
++            Get(!Supported(d) ? IDS_USB_BLOCKED : d.kind == Usb::Kind::Fido ? IDS_USB_FIDO : IDS_USB_SERIAL)};
++}
++
++// Windows owns keyboard navigation, hit testing and accessibility. Draw the
++// header and checkbox on the same Mica surface as the standard dialog.
++LRESULT CALLBACK PaintControl(HWND hwnd, UINT msg, WPARAM w, LPARAM l, UINT_PTR id, DWORD_PTR data) {
++    if (msg == WM_ERASEBKGND) return TRUE;
++    if (msg != WM_PAINT && msg != WM_PRINTCLIENT) return DefSubclassProc(hwnd, msg, w, l);
++    const auto& f = *reinterpret_cast<const Fonts*>(data);
++    RECT bounds{};
++    GetClientRect(hwnd, &bounds);
++    auto render = [&](HDC dc) {
++        Paint(dc, bounds, f, [&](Canvas& c) {
++            c.Clear(Graphics::Get().Base());
++            const auto r = ToF(bounds);
++            if (id == IDC_USB_SHOW_ALL) {
++                const bool checked = SendMessageW(hwnd, BM_GETCHECK, 0, 0) == BST_CHECKED;
++                const float y = (r.bottom - f.F(15)) / 2;
++                const D2D1_RECT_F box{1, y, 1 + f.F(15), y + f.F(15)};
++                c.Fill(box, checked ? Color::Accent : Color::Control, f.F(4));
++                c.Stroke(box, checked ? Color::Accent : Color::Text3, f.F(4));
++                if (checked) c.Text(std::wstring(1, Icon::Check), box, Font::IconSmall, Color::OnAccent, Align::Center);
++                c.Text(Get(IDS_USB_SHOW_ALL), {f.F(23), 0, r.right, r.bottom}, Font::Body, Color::Text);
++                if (GetFocus() == hwnd && !(SendMessageW(hwnd, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS))
++                    c.Stroke(Inset(r, 1, 1), Color::Text2, f.F(4));
++                return;
++            }
++            c.Fill(r, Color::Card);
++            const auto labels = Columns();
++            for (int i = 0; i < 4; ++i) {
++                RECT cell{};
++                Header_GetItemRect(hwnd, i, &cell);
++                cell.left += f.S(i ? 6 : 15);
++                c.Text(labels[i], ToF(cell), Font::Strong, Color::Text2);
++            }
++            c.Line({0, r.bottom - 1}, {r.right, r.bottom - 1}, Color::CardStroke);
++        });
++    };
++    if (msg == WM_PAINT) {
++        PaintScope scope(hwnd);
++        render(scope.dc());
++    } else render(reinterpret_cast<HDC>(w));
++    return 0;
++}
++
++struct Session final : DialogBody {
++    HWND window = nullptr, list = nullptr;
++    HWND filter = nullptr;
++    Fonts fonts;
++    std::vector<Device> inventory, devices;
++    Gdi<HBRUSH> background;
++    Usb::Status status;
++    bool populating = false, running = false, failed = false;
++    int vmTicks = 0;
++
++    const Device* Selected() const {
++        const int i = ListView_GetNextItem(list, -1, LVNI_SELECTED);
++        return i >= 0 && static_cast<size_t>(i) < devices.size() && Supported(devices[i]) ? &devices[i] : nullptr;
++    }
++
++    void Update() {
++        const bool connected = status.state == State::Connected;
++        const bool pending = status.state == State::Connecting;
++        const bool idle = status.state == State::Idle || status.state == State::Failed;
++        const bool active = connected || pending;
++        EnableWindow(list, !active);
++        EnableWindow(filter, !active);
++        HWND action = GetDlgItem(window, IDOK);
++        SetWindowTextW(action, Get(active ? IDS_USB_DISCONNECT : IDS_USB_CONNECT).c_str());
++        EnableWindow(action, active || (idle && Selected() && running));
++        caution = failed || status.state == State::Failed || status.state == State::Offline || !running;
++        if (failed) note = Get(IDS_USB_FAILED);
++        else if (active) {
++            note = Get(connected ? IDS_USB_CONNECTED : IDS_APK_CONNECTING);
++            for (const auto& d : inventory) {
++                if (!d.path.empty() && d.path == status.path) {
++                    note = Cells(d)[0] + L"\n" + note;
++                    break;
++                }
++            }
++        } else if (!running) note = Get(IDS_USB_START_WSA);
++        else if (status.state == State::Offline) note = Get(IDS_USB_OFFLINE);
++        else if (status.state == State::Failed) note = Get(IDS_USB_FAILED);
++        else if (devices.empty()) note = Get(IDS_USB_EMPTY);
++        else if (const auto* d = Selected()) {
++            const auto cells = Cells(*d);
++            note = cells[0] + L"   ·   " + cells[1] + L"   ·   " + cells[2];
++        } else note.clear();
++        InvalidateRect(window, nullptr, FALSE);
++    }
++
++    void Populate() {
++        const auto* prior = Selected();
++        const std::wstring path = prior ? prior->path : L"";
++        populating = true;
++        ListView_DeleteAllItems(list);
++        devices.clear();
++        const bool all = IsDlgButtonChecked(window, IDC_USB_SHOW_ALL) == BST_CHECKED;
++        for (const auto& d : inventory) {
++            if (!all && !Supported(d)) continue;
++            auto cells = Cells(d);
++            LVITEMW item{};
++            item.mask = LVIF_TEXT;
++            item.iItem = static_cast<int>(devices.size());
++            item.pszText = cells[0].data();
++            const int i = ListView_InsertItem(list, &item);
++            if (i < 0) continue;
++            devices.push_back(d);
++            for (int j = 1; j < 4; ++j) ListView_SetItemText(list, i, j, cells[j].data());
++            if (Supported(d) && d.path == path)
++                ListView_SetItemState(list, i, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
++        }
++        populating = false;
++        Update();
++    }
++
++    void Refresh() {
++        running = Guest::FindWsaVm().has_value();
++        status = Usb::Query();
++        inventory = Usb::Enumerate();
++        std::stable_partition(inventory.begin(), inventory.end(), Supported);
++        failed = false;
++        Populate();
++    }
++
++    void Poll() {
++        auto next = Usb::Query();
++        const bool changed = status.state != next.state || status.path != next.path;
++        // The host can stay idle across a VM start or shutdown. Check HCS every
++        // three seconds even if the bridge status itself has not changed.
++        if (!changed && ++vmTicks < 4) return;
++        vmTicks = 0;
++        const bool up = Guest::FindWsaVm().has_value();
++        if (!changed && up == running) return;
++        status = std::move(next);
++        failed = false;
++        running = up;
++        Update();
++    }
++
++    void Action() {
++        if (status.state == State::Connected || status.state == State::Connecting) {
++            failed = !Usb::Disconnect();
++        } else {
++            const auto* selected = Selected();
++            if (!selected || status.state == State::Offline) return;
++            const auto d = *selected;  // The confirmation runs a nested message loop.
++            const auto cells = Cells(d);
++            if (!Guest::FindWsaVm()) return Refresh();
++            if (!Confirm(window, Get(IDS_USB_CONFIRM), cells[0] + L"\n" + cells[1] + L"   ·   " + cells[2] +
++                         L"\n\n" + Get(IDS_USB_NOTICE), Get(IDS_USB_CONNECT))) return;
++            if (!Guest::FindWsaVm()) return Refresh();
++            failed = !Usb::Connect(d);
++        }
++        status = Usb::Query();
++        Update();
++    }
++
++    void Layout(RECT r, HFONT font) override {
++        if (!height) return;
++        const UINT dpi = GetDpiForWindow(window);
++        fonts.Create(dpi);
++        const int width = r.right - r.left;
++        const int h = MulDiv(24, dpi, 96);
++        for (HWND control : {list, ListView_GetHeader(list), filter})
++            SendMessageW(control, WM_SETFONT, reinterpret_cast<WPARAM>(font), TRUE);
++        RECT header{};
++        GetWindowRect(ListView_GetHeader(list), &header);
++        const int listHeight = std::min<int>(r.bottom - r.top - h - fonts.S(6),
++                                             header.bottom - header.top + 6 * fonts.S(27));
++        MoveWindow(list, r.left, r.top, width, listHeight, TRUE);
++        const int diameter = fonts.S(16);  // 8 DIP radius, as on the main cards
++        if (HRGN corners = CreateRoundRectRgn(0, 0, width + 1, listHeight + 1, diameter, diameter))
++            if (!SetWindowRgn(list, corners, TRUE)) DeleteObject(corners);
++        const int filterWidth = static_cast<int>(TextWidth(fonts, Font::Body, Get(IDS_USB_SHOW_ALL))) + fonts.S(32);
++        MoveWindow(filter, r.left, r.bottom - h, std::min(width, filterWidth), h, TRUE);
++        const int available = width - GetSystemMetricsForDpi(SM_CXVSCROLL, dpi) - 2;
++        constexpr int weights[]{41, 21, 15, 23};
++        for (int i = 0; i < 4; ++i) ListView_SetColumnWidth(list, i, available * weights[i] / 100);
++    }
++
++    void Build(HWND dialog) override {
++        window = dialog;
++        fonts.Create(GetDpiForWindow(dialog));
++        const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUND;
++        DwmSetWindowAttribute(dialog, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof corners);
++        list = CreateWindowExW(0, WC_LISTVIEWW, Get(IDS_USB_TITLE).c_str(),
++            WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_OWNERDRAWFIXED | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER,
++            0, 0, 1, 1, dialog, reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_USB_LIST)), GetModuleHandleW(nullptr), nullptr);
++        filter = CreateWindowExW(0, L"BUTTON", Get(IDS_USB_SHOW_ALL).c_str(),
++            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX, 0, 0, 1, 1, dialog, reinterpret_cast<HMENU>(static_cast<INT_PTR>(IDC_USB_SHOW_ALL)), GetModuleHandleW(nullptr), nullptr);
++        controls = {list, filter};
++        background.reset(CreateSolidBrush(ToColorRef(Color::OpaqueBase)));
++        const bool dark = DarkTheme();
++        SetWindowTheme(filter, dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
++        SetWindowTheme(list, dark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
++        SetWindowTheme(ListView_GetHeader(list), dark ? L"DarkMode_ItemsView" : L"Explorer", nullptr);
++        SetWindowSubclass(ListView_GetHeader(list), PaintControl, IDC_USB_LIST, reinterpret_cast<DWORD_PTR>(&fonts));
++        SetWindowSubclass(filter, PaintControl, IDC_USB_SHOW_ALL, reinterpret_cast<DWORD_PTR>(&fonts));
++        const auto surface = Graphics::Get().GdiSurface(Color::Card);
++        ListView_SetBkColor(list, surface);
++        ListView_SetTextBkColor(list, surface);
++        ListView_SetTextColor(list, ToColorRef(Color::Text));
++        ListView_SetExtendedListViewStyle(list, LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER | LVS_EX_LABELTIP);
++        auto columns = Columns();
++        for (int i = 0; i < 4; ++i) {
++            LVCOLUMNW column{};
++            column.mask = LVCF_TEXT;
++            column.pszText = columns[i].data();
++            ListView_InsertColumn(list, i, &column);
++        }
++        Refresh();
++        SetTimer(window, kTimer, 750, nullptr);
++    }
++
++    std::optional<LRESULT> Handle(UINT message, WPARAM wParam, LPARAM lParam) override {
++        switch (message) {
++        case WM_CTLCOLORSTATIC:
++        case WM_CTLCOLORBTN: {
++            if (reinterpret_cast<HWND>(lParam) != filter) return std::nullopt;
++            const auto dc = reinterpret_cast<HDC>(wParam);
++            SetTextColor(dc, ToColorRef(Color::Text));
++            SetBkColor(dc, ToColorRef(Color::OpaqueBase));
++            return reinterpret_cast<LRESULT>(background.get());
++        }
++        case WM_TIMER:
++            if (wParam == kTimer) Poll();
++            return 0;
++        case WM_MEASUREITEM:
++            if (wParam != IDC_USB_LIST) return std::nullopt;
++            reinterpret_cast<MEASUREITEMSTRUCT*>(lParam)->itemHeight = static_cast<UINT>(fonts.S(27));
++            return TRUE;
++        case WM_DRAWITEM: {
++            if (wParam != IDC_USB_LIST) return std::nullopt;
++            const auto& draw = *reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
++            if (draw.itemID >= devices.size()) return TRUE;
++            const auto& d = devices[draw.itemID];
++            const bool available = Supported(d);
++            const bool selected = (draw.itemState & ODS_SELECTED) != 0;
++            const bool hot = ListView_GetHotItem(list) == static_cast<int>(draw.itemID);
++            const auto values = Cells(d);
++            RECT row = draw.rcItem, client{};
++            GetClientRect(list, &client);
++            row.right = client.right;
++            Paint(draw.hDC, row, fonts, [&](Canvas& c) {
++                c.Clear(Graphics::Get().Base());
++                c.Fill(ToF(row), Color::Card);
++                DrawListSelection(c, Inset(ToF(row), fonts.F(5), fonts.F(1)), selected, GetFocus() == list,
++                                  hot, available ? Color::AccentText : Color::Text3);
++                RECT cell = row;
++                for (int i = 0; i < 4; ++i) {
++                    cell.right = cell.left + ListView_GetColumnWidth(list, i);
++                    auto box = ToF(cell);
++                    box.left += fonts.F(i ? 6.0f : 15.0f);
++                    box.right -= fonts.F(4);
++                    c.Text(values[i], box, i == 0 ? Font::Body : Font::Caption,
++                           !available ? Color::Text2 : i == 3 ? Color::AccentText : i == 0 ? Color::Text : Color::Text2);
++                    cell.left = cell.right;
++                }
++            });
++            return TRUE;
++        }
++        case WM_NOTIFY: {
++            const auto* header = reinterpret_cast<NMHDR*>(lParam);
++            if (header->hwndFrom == list && header->code == LVN_ITEMCHANGED && !populating) Update();
++            return std::nullopt;
++        }
++        case WM_COMMAND:
++            switch (LOWORD(wParam)) {
++            case IDC_USB_SHOW_ALL:
++                if (HIWORD(wParam) == BN_CLICKED) {
++                    Populate();
++                    SetFocus(filter);
++                }
++                return 0;
++            case kDialogExtra: Refresh(); return 0;
++            case IDOK: if (IsWindowEnabled(GetDlgItem(window, IDOK))) Action(); return 0;
++            }
++        }
++        return std::nullopt;
++    }
++};
++}  // namespace
++
++void ShowUsbDialog(HWND owner) {
++    Session session;
++    INITCOMMONCONTROLSEX controls{sizeof controls, ICC_LISTVIEW_CLASSES};
++    InitCommonControlsEx(&controls);
++    session.height = 224;
++    DialogSpec spec;
++    spec.heading = Get(IDS_USB_TITLE);
++    spec.message = Get(IDS_USB_HINT);
++    spec.extra = Get(IDS_USB_REFRESH);
++    spec.ok = Get(IDS_USB_CONNECT);
++    spec.cancel = Get(IDS_CLOSE);
++    spec.width = 720;
++    spec.body = &session;
++    RunDialog(owner, spec);
++}
++}  // namespace WN::Ui
+diff --git a/src/gui/UsbDialog.h b/src/gui/UsbDialog.h
+new file mode 100644
+index 0000000..8ae5294
+--- /dev/null
++++ b/src/gui/UsbDialog.h
+@@ -0,0 +1,6 @@
++#pragma once
++#include <Windows.h>
++
++namespace WN::Ui {
++void ShowUsbDialog(HWND owner);
++}  // namespace WN::Ui
+diff --git a/src/gui/Widgets.cpp b/src/gui/Widgets.cpp
+index f4290b4..9f93d88 100644
+--- a/src/gui/Widgets.cpp
++++ b/src/gui/Widgets.cpp
+@@ -128,6 +128,15 @@ const Access::Window* ButtonAccessibility(HWND button) {
+     return access ? &access->window : nullptr;
+ }
+ 
++void DrawListSelection(Canvas& c, D2D1_RECT_F box, bool selected, bool focused, bool hot, D2D1_COLOR_F accent) {
++    const auto& f = c.fonts();
++    if (selected) c.Fill(box, focused ? Color::Selected : Color::Hover, f.F(4));
++    else if (hot) c.Fill(box, Color::Hover, f.F(4));
++    if (!selected) return;
++    const float mid = (box.top + box.bottom) / 2;
++    c.Fill({box.left, mid - f.F(8), box.left + f.F(3), mid + f.F(8)}, accent, f.F(1.5f));
++}
++
+ void DrawButton(const DRAWITEMSTRUCT& dis, const Fonts& f, const ButtonLook& look) {
+     const bool disabled = dis.itemState & ODS_DISABLED;
+     const bool pressed = (dis.itemState & ODS_SELECTED) && !disabled;
+diff --git a/src/gui/Widgets.h b/src/gui/Widgets.h
+index 16ab797..f54ab13 100644
+--- a/src/gui/Widgets.h
++++ b/src/gui/Widgets.h
+@@ -28,6 +28,9 @@ struct ButtonLook {
+     std::optional<D2D1_COLOR_F> iconHotColor;  // icon colour under the mouse, pressed or focused
+ };
+ 
++// Shared selection treatment for the apps panel and device picker.
++void DrawListSelection(Canvas& c, D2D1_RECT_F box, bool selected, bool focused, bool hot, D2D1_COLOR_F accent);
++
+ HWND CreateButton(HWND parent, int id, const wchar_t* text);
+ void DrawButton(const DRAWITEMSTRUCT& dis, const Fonts& fonts, const ButtonLook& look);
+ // Screen readers: what a button says besides its text (a note, pressed or expanded), set by its owner.
+diff --git a/src/host/Host.cpp b/src/host/Host.cpp
+index bb59d14..f2d5b47 100644
+--- a/src/host/Host.cpp
++++ b/src/host/Host.cpp
+@@ -4,6 +4,7 @@
+ #include <shellapi.h>
+ #include <ShlObj.h>
+ #include "host/Host.h"
++#include "usb/UsbBridge.h"
+ #include "host/AdbRelay.h"
+ #include "host/Folders.h"
+ #include "keymap/Session.h"
+@@ -265,6 +266,9 @@ int RunBackground() {
+ #endif
+     }
+ 
++    // USB never exports a device to an unverified guest, including in a debug host.
++    std::jthread usb;
++    if (verdict == State::Official && Signature::Official()) usb = StartBridge(Usb::Run);
+     std::jthread hello = StartBridge([](std::stop_token stop) { (void)Bio::RunBridge(stop); });
+     // Google Play registration of a new installation: offered in a Windows notification
+     // (host/Registration.h); a click on Android's own notification does not come back to Android.
+@@ -384,6 +388,7 @@ int RunBackground() {
+         if (wait != WAIT_OBJECT_0 + 1) break;
+     }
+     Bt::Log("host: stopping");
++    usb = {};
+     tray.reset();
+     keymapper = {};
+     windowsFolders = {};
+diff --git a/src/resources/lang/en.rc b/src/resources/lang/en.rc
+index d5da539..04fb46b 100644
+--- a/src/resources/lang/en.rc
++++ b/src/resources/lang/en.rc
+@@ -605,4 +605,25 @@ BEGIN
+     IDS_KM_WALK_HELP                 "The mouse button in the middle walks the hero to the cursor: hold to follow it, click to walk there. Click with another button to change it, the same one turns it off."
+     IDS_KM_CHORD_HELP                "Hold Ctrl or Shift as you press the key for a combination, such as Ctrl+Q."
+     IDS_KM_WALK_KEYS_HELP            "Keys for up, left, down and right are optional: press four to add them. Scroll to change its size."
++
++    // USB devices
++    IDS_USB_TITLE                    "USB devices"
++    IDS_USB_DESCRIPTION              "Device"
++    IDS_USB_PORT                     "Location"
++    IDS_USB_TYPE                     "Type"
++    IDS_USB_FIDO                     "Security key"
++    IDS_USB_SERIAL                   "Serial port"
++    IDS_USB_BLOCKED                  "Unavailable"
++    IDS_USB_REFRESH                  "Refresh"
++    IDS_USB_CONNECT                  "Connect"
++    IDS_USB_DISCONNECT               "Disconnect"
++    IDS_USB_SHOW_ALL                 "Show unavailable devices"
++    IDS_USB_HINT                     "Select a security key or a USB serial adapter to use in Android."
++    IDS_USB_EMPTY                    "No matching USB devices. Connect a device and refresh."
++    IDS_USB_START_WSA                "Start WSA before connecting a device."
++    IDS_USB_OFFLINE                  "The USB bridge is not ready. Check the WSA-Next background host and the installed Android release."
++    IDS_USB_CONFIRM                  "Connect this device to Android?"
++    IDS_USB_NOTICE                   "Windows cannot use the selected interface while connected. Closing this window keeps it connected."
++    IDS_USB_CONNECTED                "Connected to Android. Reopen USB devices to disconnect."
++    IDS_USB_FAILED                   "USB operation failed. Check the device and refresh."
+ END
+diff --git a/src/resources/language/ar.lng b/src/resources/language/ar.lng
+index 3ba891a..d9f2df5 100644
+--- a/src/resources/language/ar.lng
++++ b/src/resources/language/ar.lng
+@@ -618,3 +618,24 @@
+ 17097=وضع KernelSU-Next مفعّل (KernelSU-Next {}). سيعتمده Android عند بدء التشغيل التالي؛ وما دامت هذه النافذة مفتوحة، يُعاد تشغيل Android العامل تلقائيًا.
+ 17098=وضع KernelSU-Next متوقف. سيتخلى Android عن KernelSU-Next عند بدء التشغيل التالي؛ وما دامت هذه النافذة مفتوحة، يُعاد تشغيل Android العامل تلقائيًا.
+ 17099=استلم Android إعداد KernelSU-Next الجديد: جارٍ إعادة تشغيل Android.
++
++# USB
++19500=أجهزة USB
++19501=الجهاز
++19502=الموقع
++19503=النوع
++19504=مفتاح أمان
++19505=منفذ تسلسلي
++19506=غير متاح
++19507=تحديث
++19508=اتصال
++19509=قطع الاتصال
++19510=إظهار الأجهزة غير المتاحة
++19511=اختر مفتاح أمان أو محوّل USB إلى منفذ تسلسلي لاستخدامه في Android.
++19512=لا توجد أجهزة USB مطابقة. وصّل جهازًا وحدّث القائمة.
++19513=شغّل WSA قبل توصيل جهاز.
++19514=جسر USB غير جاهز. تحقّق من مضيف WSA-Next في الخلفية ومن إصدار Android المثبّت.
++19515=هل تريد توصيل هذا الجهاز بنظام Android؟
++19516=لا يمكن لنظام Windows استخدام الواجهة المحددة أثناء الاتصال. سيظل الاتصال قائمًا عند إغلاق هذه النافذة.
++19517=متصل بنظام Android. افتح «أجهزة USB» مجددًا لقطع الاتصال.
++19518=تعذّرت عملية USB. تحقّق من الجهاز وحدّث القائمة.
+diff --git a/src/resources/language/cs.lng b/src/resources/language/cs.lng
+index 0b85c9c..7522050 100644
+--- a/src/resources/language/cs.lng
++++ b/src/resources/language/cs.lng
+@@ -618,3 +618,24 @@
+ 17097=Režim KernelSU-Next je zapnutý (KernelSU-Next {}). Android ho převezme při příštím startu; dokud je toto okno otevřené, běžící Android se restartuje sám.
+ 17098=Režim KernelSU-Next je vypnutý. Android KernelSU-Next při příštím startu vynechá; dokud je toto okno otevřené, běžící Android se restartuje sám.
+ 17099=Android má nové nastavení KernelSU-Next: Android se restartuje.
++
++# USB
++19500=Zařízení USB
++19501=Zařízení
++19502=Umístění
++19503=Typ
++19504=Bezpečnostní klíč
++19505=Sériový port
++19506=Nedostupné
++19507=Obnovit
++19508=Připojit
++19509=Odpojit
++19510=Zobrazit nedostupná zařízení
++19511=Vyberte bezpečnostní klíč nebo adaptér USB na sériový port pro Android.
++19512=Žádná odpovídající zařízení USB. Připojte zařízení a obnovte seznam.
++19513=Před připojením zařízení spusťte WSA.
++19514=Most USB není připraven. Zkontrolujte hostitele WSA-Next na pozadí a nainstalovanou verzi Androidu.
++19515=Připojit toto zařízení k Androidu?
++19516=Po dobu připojení nemůže Windows vybrané rozhraní používat. Zavřením tohoto okna se spojení nepřeruší.
++19517=Připojeno k Androidu. Pro odpojení znovu otevřete Zařízení USB.
++19518=Operace USB selhala. Zkontrolujte zařízení a obnovte seznam.
+diff --git a/src/resources/language/de.lng b/src/resources/language/de.lng
+index db7bc65..338cde0 100644
+--- a/src/resources/language/de.lng
++++ b/src/resources/language/de.lng
+@@ -618,3 +618,24 @@
+ 17097=KernelSU-Next-Modus ist an (KernelSU-Next {}). Android übernimmt ihn beim nächsten Start; solange dieses Fenster offen ist, startet ein laufendes Android von selbst neu.
+ 17098=KernelSU-Next-Modus ist aus. Android lässt KernelSU-Next beim nächsten Start weg; solange dieses Fenster offen ist, startet ein laufendes Android von selbst neu.
+ 17099=Android hat die neue KernelSU-Next-Einstellung: Android wird neu gestartet.
++
++# USB
++19500=USB-Geräte
++19501=Gerät
++19502=Ort
++19503=Typ
++19504=Sicherheitsschlüssel
++19505=Serieller Port
++19506=Nicht verfügbar
++19507=Aktualisieren
++19508=Verbinden
++19509=Trennen
++19510=Nicht verfügbare Geräte anzeigen
++19511=Wählen Sie einen Sicherheitsschlüssel oder einen USB-Seriell-Adapter für Android aus.
++19512=Keine passenden USB-Geräte. Schließen Sie ein Gerät an und aktualisieren Sie die Liste.
++19513=Starten Sie WSA, bevor Sie ein Gerät verbinden.
++19514=Die USB-Brücke ist nicht bereit. Prüfen Sie den WSA-Next-Hintergrundhost und die installierte Android-Version.
++19515=Dieses Gerät mit Android verbinden?
++19516=Während der Verbindung kann Windows die gewählte Schnittstelle nicht nutzen. Die Verbindung bleibt beim Schließen des Fensters bestehen.
++19517=Mit Android verbunden. Öffnen Sie „USB-Geräte“ erneut, um die Verbindung zu trennen.
++19518=USB-Vorgang fehlgeschlagen. Prüfen Sie das Gerät und aktualisieren Sie die Liste.
+diff --git a/src/resources/language/es.lng b/src/resources/language/es.lng
+index 69a500b..07b1bb5 100644
+--- a/src/resources/language/es.lng
++++ b/src/resources/language/es.lng
+@@ -618,3 +618,24 @@
+ 17097=Modo KernelSU-Next activado (KernelSU-Next {}). Android lo adopta en el siguiente arranque; mientras esta ventana esté abierta, un Android en marcha se reinicia solo.
+ 17098=Modo KernelSU-Next desactivado. Android deja KernelSU-Next en el siguiente arranque; mientras esta ventana esté abierta, un Android en marcha se reinicia solo.
+ 17099=Android tiene el nuevo ajuste de KernelSU-Next: reiniciando Android.
++
++# USB
++19500=Dispositivos USB
++19501=Dispositivo
++19502=Ubicación
++19503=Tipo
++19504=Llave de seguridad
++19505=Puerto serie
++19506=No disponible
++19507=Actualizar
++19508=Conectar
++19509=Desconectar
++19510=Mostrar dispositivos no disponibles
++19511=Selecciona una llave de seguridad o un adaptador de USB a serie para usarlo en Android.
++19512=No hay dispositivos USB que coincidan. Conecta uno y actualiza la lista.
++19513=Inicia WSA antes de conectar un dispositivo.
++19514=El puente USB no está listo. Comprueba el host en segundo plano de WSA-Next y la versión instalada de Android.
++19515=¿Conectar este dispositivo a Android?
++19516=Windows no podrá usar la interfaz seleccionada mientras esté conectada. La conexión se mantendrá al cerrar la ventana.
++19517=Conectado a Android. Vuelve a abrir «Dispositivos USB» para desconectar.
++19518=Error en la operación USB. Comprueba el dispositivo y actualiza la lista.
+diff --git a/src/resources/language/fa.lng b/src/resources/language/fa.lng
+index 2278de8..15dad40 100644
+--- a/src/resources/language/fa.lng
++++ b/src/resources/language/fa.lng
+@@ -618,3 +618,24 @@
+ 17097=حالت KernelSU-Next روشن است (KernelSU-Next {}). Android آن را در راه‌اندازی بعدی اعمال می‌کند؛ تا وقتی این پنجره باز است، Android در حال اجرا خودبه‌خود دوباره راه‌اندازی می‌شود.
+ 17098=حالت KernelSU-Next خاموش است. Android در راه‌اندازی بعدی KernelSU-Next را کنار می‌گذارد؛ تا وقتی این پنجره باز است، Android در حال اجرا خودبه‌خود دوباره راه‌اندازی می‌شود.
+ 17099=Android تنظیم جدید KernelSU-Next را دریافت کرد: در حال راه‌اندازی دوباره Android.
++
++# USB
++19500=دستگاه‌های USB
++19501=دستگاه
++19502=مکان
++19503=نوع
++19504=کلید امنیتی
++19505=درگاه سریال
++19506=در دسترس نیست
++19507=تازه‌سازی
++19508=اتصال
++19509=قطع اتصال
++19510=نمایش دستگاه‌های خارج از دسترس
++19511=یک کلید امنیتی یا مبدل USB به سریال برای استفاده در Android انتخاب کنید.
++19512=دستگاه USB مطابق پیدا نشد. دستگاهی وصل کنید و فهرست را تازه‌سازی کنید.
++19513=پیش از اتصال دستگاه، WSA را اجرا کنید.
++19514=پل USB آماده نیست. میزبان پس‌زمینهٔ WSA-Next و نسخهٔ نصب‌شدهٔ Android را بررسی کنید.
++19515=این دستگاه به Android وصل شود؟
++19516=هنگام اتصال، Windows نمی‌تواند از رابط انتخاب‌شده استفاده کند. با بستن این پنجره اتصال برقرار می‌ماند.
++19517=به Android متصل است. برای قطع اتصال، «دستگاه‌های USB» را دوباره باز کنید.
++19518=عملیات USB ناموفق بود. دستگاه را بررسی و فهرست را تازه‌سازی کنید.
+diff --git a/src/resources/language/fr.lng b/src/resources/language/fr.lng
+index 943f41a..bf24a4b 100644
+--- a/src/resources/language/fr.lng
++++ b/src/resources/language/fr.lng
+@@ -618,3 +618,24 @@
+ 17097=Mode KernelSU-Next activé (KernelSU-Next {}). Android le prend au prochain démarrage ; tant que cette fenêtre est ouverte, un Android en cours redémarre tout seul.
+ 17098=Mode KernelSU-Next désactivé. Android abandonne KernelSU-Next au prochain démarrage ; tant que cette fenêtre est ouverte, un Android en cours redémarre tout seul.
+ 17099=Android a le nouveau réglage KernelSU-Next : redémarrage d'Android.
++
++# USB
++19500=Périphériques USB
++19501=Périphérique
++19502=Emplacement
++19503=Type
++19504=Clé de sécurité
++19505=Port série
++19506=Indisponible
++19507=Actualiser
++19508=Connecter
++19509=Déconnecter
++19510=Afficher les périphériques indisponibles
++19511=Sélectionnez une clé de sécurité ou un adaptateur USB-série à utiliser dans Android.
++19512=Aucun périphérique USB correspondant. Branchez un périphérique et actualisez la liste.
++19513=Démarrez WSA avant de connecter un périphérique.
++19514=Le pont USB n’est pas prêt. Vérifiez l’hôte WSA-Next en arrière-plan et la version d’Android installée.
++19515=Connecter ce périphérique à Android ?
++19516=Windows ne pourra pas utiliser l’interface sélectionnée pendant la connexion. Fermer cette fenêtre maintient la connexion.
++19517=Connecté à Android. Rouvrez « Périphériques USB » pour déconnecter le périphérique.
++19518=Échec de l’opération USB. Vérifiez le périphérique et actualisez la liste.
+diff --git a/src/resources/language/hi.lng b/src/resources/language/hi.lng
+index 0cbfc4a..ce25dae 100644
+--- a/src/resources/language/hi.lng
++++ b/src/resources/language/hi.lng
+@@ -618,3 +618,24 @@
+ 17097=KernelSU-Next मोड चालू है (KernelSU-Next {})। Android इसे अगली बार शुरू होने पर अपनाएगा; जब तक यह विंडो खुली है, चल रहा Android अपने आप फिर से शुरू होगा।
+ 17098=KernelSU-Next मोड बंद है। Android अगली बार शुरू होने पर KernelSU-Next छोड़ देगा; जब तक यह विंडो खुली है, चल रहा Android अपने आप फिर से शुरू होगा।
+ 17099=Android को नई KernelSU-Next सेटिंग मिल गई: Android फिर से शुरू हो रहा है।
++
++# USB
++19500=USB डिवाइस
++19501=डिवाइस
++19502=स्थान
++19503=प्रकार
++19504=सुरक्षा कुंजी
++19505=सीरियल पोर्ट
++19506=अनुपलब्ध
++19507=रीफ़्रेश करें
++19508=कनेक्ट करें
++19509=डिस्कनेक्ट करें
++19510=अनुपलब्ध डिवाइस दिखाएँ
++19511=Android में इस्तेमाल करने के लिए सुरक्षा कुंजी या USB सीरियल अडैप्टर चुनें।
++19512=कोई मेल खाता USB डिवाइस नहीं है। डिवाइस लगाकर सूची रीफ़्रेश करें।
++19513=डिवाइस कनेक्ट करने से पहले WSA शुरू करें।
++19514=USB ब्रिज तैयार नहीं है। WSA-Next का बैकग्राउंड होस्ट और इंस्टॉल किया गया Android संस्करण जाँचें।
++19515=इस डिवाइस को Android से कनेक्ट करें?
++19516=कनेक्शन के दौरान Windows चुने गए इंटरफ़ेस का उपयोग नहीं कर पाएगा। यह विंडो बंद करने पर कनेक्शन बना रहेगा।
++19517=Android से कनेक्ट है। डिस्कनेक्ट करने के लिए USB डिवाइस फिर से खोलें।
++19518=USB कार्रवाई विफल हुई। डिवाइस जाँचें और सूची रीफ़्रेश करें।
+diff --git a/src/resources/language/id.lng b/src/resources/language/id.lng
+index bb68e26..fdd13a7 100644
+--- a/src/resources/language/id.lng
++++ b/src/resources/language/id.lng
+@@ -618,3 +618,24 @@
+ 17097=Mode KernelSU-Next aktif (KernelSU-Next {}). Android menerapkannya pada mulai berikutnya; selama jendela ini terbuka, Android yang sedang berjalan dimulai ulang sendiri.
+ 17098=Mode KernelSU-Next nonaktif. Android melepas KernelSU-Next pada mulai berikutnya; selama jendela ini terbuka, Android yang sedang berjalan dimulai ulang sendiri.
+ 17099=Android sudah menerima pengaturan KernelSU-Next yang baru: memulai ulang Android.
++
++# USB
++19500=Perangkat USB
++19501=Perangkat
++19502=Lokasi
++19503=Jenis
++19504=Kunci keamanan
++19505=Port serial
++19506=Tidak tersedia
++19507=Segarkan
++19508=Hubungkan
++19509=Putuskan
++19510=Tampilkan perangkat yang tidak tersedia
++19511=Pilih kunci keamanan atau adaptor USB ke serial untuk digunakan di Android.
++19512=Tidak ada perangkat USB yang cocok. Colokkan perangkat dan segarkan daftar.
++19513=Jalankan WSA sebelum menghubungkan perangkat.
++19514=Jembatan USB belum siap. Periksa host latar belakang WSA-Next dan versi Android yang terinstal.
++19515=Hubungkan perangkat ini ke Android?
++19516=Windows tidak dapat menggunakan antarmuka yang dipilih selama terhubung. Menutup jendela ini tidak memutuskan koneksi.
++19517=Terhubung ke Android. Buka kembali Perangkat USB untuk memutuskan koneksi.
++19518=Operasi USB gagal. Periksa perangkat dan segarkan daftar.
+diff --git a/src/resources/language/it.lng b/src/resources/language/it.lng
+index 17e6abc..c2c3dcc 100644
+--- a/src/resources/language/it.lng
++++ b/src/resources/language/it.lng
+@@ -618,3 +618,24 @@
+ 17097=Modalità KernelSU-Next attiva (KernelSU-Next {}). Android la adotta al prossimo avvio; finché questa finestra è aperta, un Android in esecuzione si riavvia da solo.
+ 17098=Modalità KernelSU-Next disattivata. Android lascia KernelSU-Next al prossimo avvio; finché questa finestra è aperta, un Android in esecuzione si riavvia da solo.
+ 17099=Android ha la nuova impostazione di KernelSU-Next: riavvio di Android.
++
++# USB
++19500=Dispositivi USB
++19501=Dispositivo
++19502=Posizione
++19503=Tipo
++19504=Chiave di sicurezza
++19505=Porta seriale
++19506=Non disponibile
++19507=Aggiorna
++19508=Connetti
++19509=Disconnetti
++19510=Mostra dispositivi non disponibili
++19511=Seleziona una chiave di sicurezza o un adattatore USB-seriale da usare in Android.
++19512=Nessun dispositivo USB corrispondente. Collega un dispositivo e aggiorna l’elenco.
++19513=Avvia WSA prima di connettere un dispositivo.
++19514=Il bridge USB non è pronto. Verifica l’host in background di WSA-Next e la versione installata di Android.
++19515=Connettere questo dispositivo ad Android?
++19516=Durante la connessione Windows non potrà usare l’interfaccia selezionata. La connessione rimarrà attiva alla chiusura della finestra.
++19517=Connesso ad Android. Riapri «Dispositivi USB» per disconnettere il dispositivo.
++19518=Operazione USB non riuscita. Controlla il dispositivo e aggiorna l’elenco.
+diff --git a/src/resources/language/ja.lng b/src/resources/language/ja.lng
+index 77a0547..6c28aea 100644
+--- a/src/resources/language/ja.lng
++++ b/src/resources/language/ja.lng
+@@ -618,3 +618,24 @@
+ 17097=KernelSU-Next モードがオンです (KernelSU-Next {})。Android は次回の起動時に反映します。このウィンドウが開いている間は、実行中の Android が自動で再起動します。
+ 17098=KernelSU-Next モードがオフです。Android は次回の起動時に KernelSU-Next を外します。このウィンドウが開いている間は、実行中の Android が自動で再起動します。
+ 17099=Android が新しい KernelSU-Next 設定を受け取りました: Android を再起動しています。
++
++# USB
++19500=USB デバイス
++19501=デバイス
++19502=場所
++19503=種類
++19504=セキュリティ キー
++19505=シリアル ポート
++19506=使用不可
++19507=更新
++19508=接続
++19509=切断
++19510=使用できないデバイスも表示
++19511=Android で使用するセキュリティ キーまたは USB シリアル アダプターを選択します。
++19512=該当する USB デバイスがありません。デバイスを挿して更新してください。
++19513=デバイスを接続するには、先に WSA を起動してください。
++19514=USB ブリッジの準備ができていません。WSA-Next のバックグラウンド ホストとインストール済みの Android を確認してください。
++19515=このデバイスを Android に接続しますか？
++19516=接続中、選択したインターフェイスは Windows では使用できません。このウィンドウを閉じても接続は維持されます。
++19517=Android に接続しました。切断するには「USB デバイス」を再度開いてください。
++19518=USB 操作に失敗しました。デバイスを確認してから更新してください。
+diff --git a/src/resources/language/ko.lng b/src/resources/language/ko.lng
+index 22869dd..e1007f8 100644
+--- a/src/resources/language/ko.lng
++++ b/src/resources/language/ko.lng
+@@ -618,3 +618,24 @@
+ 17097=KernelSU-Next 모드가 켜졌습니다 (KernelSU-Next {}). Android는 다음 시작 때 적용합니다. 이 창이 열려 있으면 실행 중인 Android가 자동으로 다시 시작됩니다.
+ 17098=KernelSU-Next 모드가 꺼졌습니다. Android는 다음 시작 때 KernelSU-Next를 뺍니다. 이 창이 열려 있으면 실행 중인 Android가 자동으로 다시 시작됩니다.
+ 17099=Android가 새 KernelSU-Next 설정을 받았습니다: Android를 다시 시작하는 중입니다.
++
++# USB
++19500=USB 장치
++19501=장치
++19502=위치
++19503=유형
++19504=보안 키
++19505=직렬 포트
++19506=사용 불가
++19507=새로 고침
++19508=연결
++19509=연결 끊기
++19510=사용할 수 없는 장치 표시
++19511=Android에서 사용할 보안 키 또는 USB 직렬 어댑터를 선택하세요.
++19512=일치하는 USB 장치가 없습니다. 장치를 꽂고 새로 고치세요.
++19513=장치를 연결하려면 먼저 WSA를 시작하세요.
++19514=USB 브리지가 준비되지 않았습니다. WSA-Next 백그라운드 호스트와 설치된 Android 버전을 확인하세요.
++19515=이 장치를 Android에 연결할까요?
++19516=연결 중에는 Windows에서 선택한 인터페이스를 사용할 수 없습니다. 이 창을 닫아도 연결은 유지됩니다.
++19517=Android에 연결되었습니다. 연결을 끊으려면 USB 장치를 다시 여세요.
++19518=USB 작업에 실패했습니다. 장치를 확인하고 새로 고치세요.
+diff --git a/src/resources/language/nl.lng b/src/resources/language/nl.lng
+index 756276d..afe5569 100644
+--- a/src/resources/language/nl.lng
++++ b/src/resources/language/nl.lng
+@@ -618,3 +618,24 @@
+ 17097=KernelSU-Next-modus staat aan (KernelSU-Next {}). Android neemt het over bij de volgende start; zolang dit venster open is, start een draaiend Android vanzelf opnieuw.
+ 17098=KernelSU-Next-modus staat uit. Android laat KernelSU-Next weg bij de volgende start; zolang dit venster open is, start een draaiend Android vanzelf opnieuw.
+ 17099=Android heeft de nieuwe KernelSU-Next-instelling: Android wordt opnieuw gestart.
++
++# USB
++19500=USB-apparaten
++19501=Apparaat
++19502=Locatie
++19503=Type
++19504=Beveiligingssleutel
++19505=Seriële poort
++19506=Niet beschikbaar
++19507=Vernieuwen
++19508=Verbinden
++19509=Verbreken
++19510=Niet-beschikbare apparaten tonen
++19511=Kies een beveiligingssleutel of USB-naar-serieel-adapter voor Android.
++19512=Geen passende USB-apparaten. Sluit een apparaat aan en vernieuw de lijst.
++19513=Start WSA voordat u een apparaat verbindt.
++19514=De USB-brug is niet gereed. Controleer de achtergrondhost van WSA-Next en de geïnstalleerde Android-versie.
++19515=Dit apparaat met Android verbinden?
++19516=Windows kan de geselecteerde interface niet gebruiken zolang deze is verbonden. De verbinding blijft actief als u dit venster sluit.
++19517=Verbonden met Android. Open USB-apparaten opnieuw om de verbinding te verbreken.
++19518=USB-bewerking mislukt. Controleer het apparaat en vernieuw de lijst.
+diff --git a/src/resources/language/pl.lng b/src/resources/language/pl.lng
+index 1f37938..abea854 100644
+--- a/src/resources/language/pl.lng
++++ b/src/resources/language/pl.lng
+@@ -618,3 +618,24 @@
+ 17097=Tryb KernelSU-Next włączony (KernelSU-Next {}). Android przyjmie go przy następnym starcie; gdy to okno jest otwarte, działający Android sam uruchomi się ponownie.
+ 17098=Tryb KernelSU-Next wyłączony. Android porzuci KernelSU-Next przy następnym starcie; gdy to okno jest otwarte, działający Android sam uruchomi się ponownie.
+ 17099=Android ma nowe ustawienie KernelSU-Next: ponowne uruchamianie Androida.
++
++# USB
++19500=Urządzenia USB
++19501=Urządzenie
++19502=Lokalizacja
++19503=Typ
++19504=Klucz zabezpieczeń
++19505=Port szeregowy
++19506=Niedostępne
++19507=Odśwież
++19508=Połącz
++19509=Rozłącz
++19510=Pokaż niedostępne urządzenia
++19511=Wybierz klucz zabezpieczeń lub adapter USB na port szeregowy do użycia w Androidzie.
++19512=Brak pasujących urządzeń USB. Podłącz urządzenie i odśwież listę.
++19513=Uruchom WSA przed podłączeniem urządzenia.
++19514=Most USB nie jest gotowy. Sprawdź działający w tle host WSA-Next i zainstalowaną wersję Androida.
++19515=Połączyć to urządzenie z Androidem?
++19516=W czasie połączenia system Windows nie może korzystać z wybranego interfejsu. Zamknięcie okna nie zakończy połączenia.
++19517=Połączono z Androidem. Aby rozłączyć, ponownie otwórz Urządzenia USB.
++19518=Operacja USB nie powiodła się. Sprawdź urządzenie i odśwież listę.
+diff --git a/src/resources/language/pt.lng b/src/resources/language/pt.lng
+index 3281c1c..8bd9211 100644
+--- a/src/resources/language/pt.lng
++++ b/src/resources/language/pt.lng
+@@ -618,3 +618,24 @@
+ 17097=Modo KernelSU-Next ligado (KernelSU-Next {}). O Android o adota na próxima inicialização; enquanto esta janela estiver aberta, um Android em execução reinicia sozinho.
+ 17098=Modo KernelSU-Next desligado. O Android deixa o KernelSU-Next na próxima inicialização; enquanto esta janela estiver aberta, um Android em execução reinicia sozinho.
+ 17099=O Android recebeu a nova configuração do KernelSU-Next: reiniciando o Android.
++
++# USB
++19500=Dispositivos USB
++19501=Dispositivo
++19502=Local
++19503=Tipo
++19504=Chave de segurança
++19505=Porta serial
++19506=Indisponível
++19507=Atualizar
++19508=Conectar
++19509=Desconectar
++19510=Mostrar dispositivos indisponíveis
++19511=Selecione uma chave de segurança ou um adaptador USB para serial para usar no Android.
++19512=Nenhum dispositivo USB correspondente. Conecte um dispositivo e atualize a lista.
++19513=Inicie o WSA antes de conectar um dispositivo.
++19514=A ponte USB não está pronta. Verifique o host do WSA-Next em segundo plano e a versão instalada do Android.
++19515=Conectar este dispositivo ao Android?
++19516=O Windows não poderá usar a interface selecionada durante a conexão. Fechar esta janela não encerra a conexão.
++19517=Conectado ao Android. Reabra “Dispositivos USB” para desconectar.
++19518=Falha na operação USB. Verifique o dispositivo e atualize a lista.
+diff --git a/src/resources/language/ru.lng b/src/resources/language/ru.lng
+index 56c7ebd..e9958bf 100644
+--- a/src/resources/language/ru.lng
++++ b/src/resources/language/ru.lng
+@@ -618,3 +618,24 @@
+ 17097=Режим KernelSU-Next включён (KernelSU-Next {}). Android примет его при следующем запуске; пока это окно открыто, запущенный Android перезапустится сам.
+ 17098=Режим KernelSU-Next выключен. Android откажется от KernelSU-Next при следующем запуске; пока это окно открыто, запущенный Android перезапустится сам.
+ 17099=Android получил новую настройку KernelSU-Next: перезапуск Android.
++
++# USB
++19500=USB-устройства
++19501=Устройство
++19502=Расположение
++19503=Тип
++19504=Ключ безопасности
++19505=COM-порт
++19506=Недоступно
++19507=Обновить
++19508=Подключить
++19509=Отключить
++19510=Показывать недоступные устройства
++19511=Выберите ключ безопасности или USB-адаптер последовательного порта для Android.
++19512=Нет подходящих USB-устройств. Подключите устройство и обновите список.
++19513=Перед подключением устройства запустите WSA.
++19514=USB-мост не готов. Проверьте фоновый процесс WSA-Next и установленную версию Android.
++19515=Подключить устройство к Android?
++19516=Во время подключения Windows не сможет использовать выбранный интерфейс. Если закрыть окно, подключение сохранится.
++19517=Подключено к Android. Для отключения снова откройте «USB-устройства».
++19518=Ошибка операции USB. Проверьте устройство и обновите список.
+diff --git a/src/resources/language/tr.lng b/src/resources/language/tr.lng
+index 8acbdac..b499716 100644
+--- a/src/resources/language/tr.lng
++++ b/src/resources/language/tr.lng
+@@ -618,3 +618,24 @@
+ 17097=KernelSU-Next modu açık (KernelSU-Next {}). Android bunu bir sonraki açılışta alır; bu pencere açıkken çalışan Android kendiliğinden yeniden başlar.
+ 17098=KernelSU-Next modu kapalı. Android, KernelSU-Next'i bir sonraki açılışta bırakır; bu pencere açıkken çalışan Android kendiliğinden yeniden başlar.
+ 17099=Android yeni KernelSU-Next ayarını aldı: Android yeniden başlatılıyor.
++
++# USB
++19500=USB cihazları
++19501=Cihaz
++19502=Konum
++19503=Tür
++19504=Güvenlik anahtarı
++19505=Seri port
++19506=Kullanılamıyor
++19507=Yenile
++19508=Bağla
++19509=Bağlantıyı kes
++19510=Kullanılamayan cihazları göster
++19511=Android’de kullanmak üzere bir güvenlik anahtarı veya USB seri port adaptörü seçin.
++19512=Eşleşen USB cihazı yok. Bir cihaz takıp listeyi yenileyin.
++19513=Cihaz bağlamadan önce WSA’yı başlatın.
++19514=USB köprüsü hazır değil. WSA-Next arka plan işlemini ve yüklü Android sürümünü kontrol edin.
++19515=Bu cihaz Android’e bağlansın mı?
++19516=Bağlantı sırasında Windows seçilen arabirimi kullanamaz. Bu pencereyi kapatmak bağlantıyı kesmez.
++19517=Android’e bağlandı. Bağlantıyı kesmek için USB cihazlarını yeniden açın.
++19518=USB işlemi başarısız oldu. Cihazı kontrol edip listeyi yenileyin.
+diff --git a/src/resources/language/uk.lng b/src/resources/language/uk.lng
+index 02174a1..55a7626 100644
+--- a/src/resources/language/uk.lng
++++ b/src/resources/language/uk.lng
+@@ -618,3 +618,24 @@
+ 17097=Режим KernelSU-Next увімкнено (KernelSU-Next {}). Android прийме його під час наступного запуску; поки це вікно відкрите, запущений Android перезапуститься сам.
+ 17098=Режим KernelSU-Next вимкнено. Android відмовиться від KernelSU-Next під час наступного запуску; поки це вікно відкрите, запущений Android перезапуститься сам.
+ 17099=Android отримав нове налаштування KernelSU-Next: перезапуск Android.
++
++# USB
++19500=USB-пристрої
++19501=Пристрій
++19502=Розташування
++19503=Тип
++19504=Ключ безпеки
++19505=COM-порт
++19506=Недоступно
++19507=Оновити
++19508=Підключити
++19509=Відключити
++19510=Показувати недоступні пристрої
++19511=Виберіть ключ безпеки або USB-адаптер послідовного порту для Android.
++19512=Немає відповідних USB-пристроїв. Підключіть пристрій і оновіть список.
++19513=Перш ніж підключати пристрій, запустіть WSA.
++19514=USB-міст не готовий. Перевірте фоновий процес WSA-Next та інстальовану версію Android.
++19515=Підключити цей пристрій до Android?
++19516=Поки пристрій підключено, Windows не зможе використовувати вибраний інтерфейс. Після закриття вікна підключення збережеться.
++19517=Підключено до Android. Щоб відключити пристрій, знову відкрийте «USB-пристрої».
++19518=Помилка операції USB. Перевірте пристрій і оновіть список.
+diff --git a/src/resources/language/vi.lng b/src/resources/language/vi.lng
+index ae580d1..267886f 100644
+--- a/src/resources/language/vi.lng
++++ b/src/resources/language/vi.lng
+@@ -618,3 +618,24 @@
+ 17097=Chế độ KernelSU-Next đã bật (KernelSU-Next {}). Android áp dụng ở lần khởi động tiếp theo; khi cửa sổ này còn mở, Android đang chạy sẽ tự khởi động lại.
+ 17098=Chế độ KernelSU-Next đã tắt. Android bỏ KernelSU-Next ở lần khởi động tiếp theo; khi cửa sổ này còn mở, Android đang chạy sẽ tự khởi động lại.
+ 17099=Android đã nhận cài đặt KernelSU-Next mới: đang khởi động lại Android.
++
++# USB
++19500=Thiết bị USB
++19501=Thiết bị
++19502=Vị trí
++19503=Loại
++19504=Khóa bảo mật
++19505=Cổng nối tiếp
++19506=Không khả dụng
++19507=Làm mới
++19508=Kết nối
++19509=Ngắt kết nối
++19510=Hiện thiết bị không khả dụng
++19511=Chọn khóa bảo mật hoặc bộ chuyển đổi USB sang cổng nối tiếp để dùng trong Android.
++19512=Không có thiết bị USB phù hợp. Hãy cắm thiết bị và làm mới danh sách.
++19513=Khởi động WSA trước khi kết nối thiết bị.
++19514=Cầu nối USB chưa sẵn sàng. Hãy kiểm tra tiến trình nền của WSA-Next và phiên bản Android đã cài đặt.
++19515=Kết nối thiết bị này với Android?
++19516=Windows không thể sử dụng giao diện đã chọn trong khi kết nối. Đóng cửa sổ này sẽ không ngắt kết nối.
++19517=Đã kết nối với Android. Mở lại Thiết bị USB để ngắt kết nối.
++19518=Thao tác USB không thành công. Hãy kiểm tra thiết bị và làm mới danh sách.
+diff --git a/src/resources/language/zh-cn.lng b/src/resources/language/zh-cn.lng
+index 0bef09a..6f5e45a 100644
+--- a/src/resources/language/zh-cn.lng
++++ b/src/resources/language/zh-cn.lng
+@@ -618,3 +618,24 @@
+ 17097=KernelSU-Next 模式已开启（KernelSU-Next {}）。Android 将在下次启动时应用；此窗口打开期间，正在运行的 Android 会自动重启。
+ 17098=KernelSU-Next 模式已关闭。Android 将在下次启动时移除 KernelSU-Next；此窗口打开期间，正在运行的 Android 会自动重启。
+ 17099=Android 已收到新的 KernelSU-Next 设置：正在重启 Android。
++
++# USB
++19500=USB 设备
++19501=设备
++19502=位置
++19503=类型
++19504=安全密钥
++19505=串口
++19506=不可用
++19507=刷新
++19508=连接
++19509=断开连接
++19510=显示不可用设备
++19511=选择要在 Android 中使用的安全密钥或 USB 串口适配器。
++19512=没有匹配的 USB 设备。请插入设备后刷新。
++19513=请先启动 WSA，再连接设备。
++19514=USB 桥接尚未就绪。请检查 WSA-Next 后台服务和已安装的 Android 版本。
++19515=将此设备连接到 Android？
++19516=连接期间，Windows 无法使用所选接口。关闭窗口不会断开连接。
++19517=已连接到 Android。重新打开“USB 设备”即可断开。
++19518=USB 操作失败。请检查设备后刷新。
+diff --git a/src/resources/language/zh-tw.lng b/src/resources/language/zh-tw.lng
+index 99acd5c..40dbf0f 100644
+--- a/src/resources/language/zh-tw.lng
++++ b/src/resources/language/zh-tw.lng
+@@ -618,3 +618,24 @@
+ 17097=KernelSU-Next 模式已開啟（KernelSU-Next {}）。Android 會在下次啟動時套用；此視窗開啟期間，執行中的 Android 會自動重新啟動。
+ 17098=KernelSU-Next 模式已關閉。Android 會在下次啟動時移除 KernelSU-Next；此視窗開啟期間，執行中的 Android 會自動重新啟動。
+ 17099=Android 已收到新的 KernelSU-Next 設定：正在重新啟動 Android。
++
++# USB
++19500=USB 裝置
++19501=裝置
++19502=位置
++19503=類型
++19504=安全金鑰
++19505=序列埠
++19506=無法使用
++19507=重新整理
++19508=連線
++19509=中斷連線
++19510=顯示無法使用的裝置
++19511=選擇要在 Android 中使用的安全金鑰或 USB 序列埠轉接器。
++19512=沒有相符的 USB 裝置。請插入裝置後重新整理。
++19513=請先啟動 WSA，再連接裝置。
++19514=USB 橋接尚未就緒。請檢查 WSA-Next 背景服務和已安裝的 Android 版本。
++19515=要將此裝置連接到 Android 嗎？
++19516=連線期間，Windows 無法使用所選的介面。關閉視窗不會中斷連線。
++19517=已連接到 Android。重新開啟「USB 裝置」即可中斷連線。
++19518=USB 操作失敗。請檢查裝置後重新整理。
+diff --git a/src/resources/resource.h b/src/resources/resource.h
+index dc67fda..065d8f3 100644
+--- a/src/resources/resource.h
++++ b/src/resources/resource.h
+@@ -616,4 +616,27 @@
+ #define IDS_KM_WALK_HELP                 19425
+ #define IDS_KM_CHORD_HELP                19426
+ #define IDS_KM_WALK_KEYS_HELP            19427
++
++// USB devices (gui/UsbDialog)
++#define IDC_USB_LIST                     4203
++#define IDC_USB_SHOW_ALL                 4206
++#define IDS_USB_TITLE                    19500
++#define IDS_USB_DESCRIPTION              19501
++#define IDS_USB_PORT                     19502
++#define IDS_USB_TYPE                     19503
++#define IDS_USB_FIDO                     19504
++#define IDS_USB_SERIAL                   19505
++#define IDS_USB_BLOCKED                  19506
++#define IDS_USB_REFRESH                  19507
++#define IDS_USB_CONNECT                  19508
++#define IDS_USB_DISCONNECT               19509
++#define IDS_USB_SHOW_ALL                 19510
++#define IDS_USB_HINT                     19511
++#define IDS_USB_EMPTY                    19512
++#define IDS_USB_START_WSA                19513
++#define IDS_USB_OFFLINE                  19514
++#define IDS_USB_CONFIRM                  19515
++#define IDS_USB_NOTICE                   19516
++#define IDS_USB_CONNECTED                19517
++#define IDS_USB_FAILED                   19518
+ #endif
+diff --git a/src/usb/Device.h b/src/usb/Device.h
+new file mode 100644
+index 0000000..88a6b17
+--- /dev/null
++++ b/src/usb/Device.h
+@@ -0,0 +1,25 @@
++#pragma once
++#include <cstdint>
++#include <string>
++#include <vector>
++
++namespace WN::Usb {
++
++enum class Kind { Blocked, Fido, Serial };
++struct Device {
++    Kind kind{};
++    std::wstring path, name, location;
++    std::uint16_t vid{}, pid{};
++};
++std::vector<Device> Enumerate();
++
++enum class State { Offline, Idle, Connecting, Connected, Failed };
++struct Status {
++    State state{};
++    std::wstring path;
++};
++Status Query();
++bool Connect(const Device& device);
++bool Disconnect();
++
++}  // namespace WN::Usb
+diff --git a/src/usb/Exporter.cpp b/src/usb/Exporter.cpp
+new file mode 100644
+index 0000000..5511354
+--- /dev/null
++++ b/src/usb/Exporter.cpp
+@@ -0,0 +1,388 @@
++// USB/IP (docs.kernel.org/usb/usbip_protocol.html) over an already connected Hyper-V socket.
++// Export one interface, not a composite device: Windows keeps the OTP keyboard and smart card.
++// The guest sees standard HID/CDC descriptors and never receives a hardware serial number.
++#include "usb/Exporter.h"
++#include "support/Handle.h"
++#include <cfgmgr32.h>
++extern "C" {
++#include <hidsdi.h>
++}
++#include <algorithm>
++#include <array>
++#include <cstdint>
++#include <list>
++#include <span>
++#include <vector>
++
++#pragma comment(lib, "hid.lib")
++#pragma comment(lib, "cfgmgr32.lib")
++#pragma comment(lib, "ws2_32.lib")
++
++namespace WN::Usb {
++namespace {
++
++using Byte = std::uint8_t;
++using Bytes = std::span<const Byte>;
++using U32 = std::uint32_t;
++using Header = std::array<Byte, 48>;
++constexpr U32 kDevice = 0x10001, kMaxBytes = 65536, kMaxPending = 32;
++constexpr int kStall = -32, kUnlinked = -104;
++constexpr Byte kGreeting[]{'W', 'S', 'U', '1', 0, 1, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0};
++
++U32 Read32(Bytes b, size_t offset) {
++    return (U32{b[offset]} << 24) | (U32{b[offset + 1]} << 16) | (U32{b[offset + 2]} << 8) | b[offset + 3];
++}
++void Write32(Header& h, size_t offset, U32 value) {
++    for (int i = 3; i >= 0; --i, value >>= 8) h[offset + i] = static_cast<Byte>(value);
++}
++unsigned Le16(Bytes b, size_t i) { return b[i] | (unsigned{b[i + 1]} << 8); }
++
++// No report ID on the USB bus. HIDClass prepends a zero report ID to each Windows I/O.
++constexpr Byte kReport[]{0x06,0xd0,0xf1, 0x09,1, 0xa1,1, 0x09,0x20, 0x15,0, 0x26,0xff,0,
++                         0x75,8, 0x95,64, 0x81,2, 0x09,0x21, 0x75,8, 0x95,64, 0x91,2, 0xc0};
++constexpr Byte kHid[]{
++    9,2,41,0,1,1,0,0x80,50, 9,4,0,0,2,3,0,0,0,
++    9,0x21,0x11,1,0,1,0x22,sizeof kReport,0,
++    7,5,0x81,3,64,0,5, 7,5,1,3,64,0,5};
++constexpr Byte kCdc[]{
++    9,2,67,0,2,1,0,0x80,50, 9,4,0,0,1,2,2,1,0,
++    5,0x24,0,0x10,1, 5,0x24,1,0,1, 4,0x24,2,2, 5,0x24,6,0,1,
++    7,5,0x83,3,16,0,16, 9,4,1,0,2,0x0a,0,0,0,
++    7,5,0x82,2,64,0,0, 7,5,2,2,64,0,0};
++static_assert(sizeof kHid == kHid[2] && sizeof kCdc == kCdc[2]);
++
++bool FidoCollection(HANDLE file, const Device& d) {
++    HIDD_ATTRIBUTES id{sizeof id};
++    PHIDP_PREPARSED_DATA parsed{};
++    if (!HidD_GetAttributes(file, &id) || id.VendorID != d.vid || id.ProductID != d.pid ||
++        !HidD_GetPreparsedData(file, &parsed)) return false;
++    HIDP_CAPS caps{};
++    const bool valid = HidP_GetCaps(parsed, &caps) == HIDP_STATUS_SUCCESS && caps.UsagePage == 0xf1d0 &&
++                       caps.Usage == 1 && caps.InputReportByteLength == 65 && caps.OutputReportByteLength == 65;
++    HidD_FreePreparsedData(parsed);
++    return valid;
++}
++
++// One overlapped operation per direction. A partial header or payload never blocks
++// device completions, cancellation or unplug. Always reap the I/O before freeing storage.
++struct SocketIo {
++    SOCKET socket;
++    KernelHandle event{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
++    OVERLAPPED op{};
++    bool pending{};
++
++    ~SocketIo() {
++        if (!pending) return;
++        CancelIoEx(reinterpret_cast<HANDLE>(socket), &op);
++        DWORD bytes{}, flags{};
++        WSAGetOverlappedResult(socket, &op, &bytes, TRUE, &flags);
++    }
++    bool Start(Byte* data, size_t size, bool write) {
++        if (!event) return false;
++        ResetEvent(event.get());
++        op = {};
++        op.hEvent = event.get();
++        WSABUF buf{static_cast<ULONG>(size), reinterpret_cast<char*>(data)};
++        DWORD flags{};
++        const int result = write ? WSASend(socket, &buf, 1, nullptr, 0, &op, nullptr)
++                                 : WSARecv(socket, &buf, 1, nullptr, &flags, &op, nullptr);
++        pending = result == 0 || WSAGetLastError() == WSA_IO_PENDING;
++        return pending;
++    }
++    DWORD Finish() {
++        DWORD bytes{}, flags{};
++        pending = false;
++        return WSAGetOverlappedResult(socket, &op, &bytes, FALSE, &flags) ? bytes : 0;
++    }
++};
++
++bool Send(SOCKET socket, HANDLE stop, Bytes data) {
++    SocketIo io{socket};
++    const HANDLE events[]{stop, io.event.get()};
++    while (!data.empty()) {
++        if (!io.Start(const_cast<Byte*>(data.data()), data.size(), true) ||
++            WaitForMultipleObjects(2, events, FALSE, 5000) != WAIT_OBJECT_0 + 1) return false;
++        const DWORD n = io.Finish();
++        if (!n) return false;
++        data = data.subspan(n);
++    }
++    return true;
++}
++
++// PnP removal must end even an idle serial session with no reads outstanding.
++struct Removal {
++    HCMNOTIFICATION registration{};
++    ~Removal() { if (registration) CM_Unregister_Notification(registration); }
++    static DWORD CALLBACK Changed(HCMNOTIFICATION, PVOID context, CM_NOTIFY_ACTION action, PCM_NOTIFY_EVENT_DATA, DWORD) {
++        if (action == CM_NOTIFY_ACTION_DEVICEQUERYREMOVE || action == CM_NOTIFY_ACTION_DEVICEREMOVEPENDING ||
++            action == CM_NOTIFY_ACTION_DEVICEREMOVECOMPLETE) SetEvent(static_cast<HANDLE>(context));
++        return ERROR_SUCCESS;
++    }
++    bool Watch(HANDLE file, HANDLE stop) {
++        CM_NOTIFY_FILTER filter{};
++        filter.cbSize = sizeof filter;
++        filter.FilterType = CM_NOTIFY_FILTER_TYPE_DEVICEHANDLE;
++        filter.u.DeviceHandle.hTarget = file;
++        return CM_Register_Notification(&filter, stop, Changed, &registration) == CR_SUCCESS;
++    }
++};
++
++struct SerialSettings {
++    HANDLE file;
++    DCB saved{sizeof(DCB)};
++    COMMTIMEOUTS timeouts{};
++    bool changed{};
++    ~SerialSettings() {
++        if (changed) {
++            SetCommState(file, &saved);
++            SetCommTimeouts(file, &timeouts);
++        }
++    }
++    bool Init() {
++        if (!GetCommState(file, &saved) || !GetCommTimeouts(file, &timeouts)) return false;
++        // Wait for the first byte, then deliver a short read after a 2 ms inter-byte gap.
++        COMMTIMEOUTS active{2, 0, 0, 0, 5000};
++        changed = SetCommTimeouts(file, &active) != FALSE;
++        return changed;
++    }
++};
++
++struct Transfer {
++    HANDLE file;
++    U32 seq;
++    bool input;
++    KernelHandle event{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
++    OVERLAPPED op{};
++    std::vector<Byte> data;
++    bool pending{};
++
++    Transfer(HANDLE f, U32 id, bool in, size_t size) : file(f), seq(id), input(in), data(size) {}
++    ~Transfer() {
++        if (!pending) return;
++        CancelIoEx(file, &op);
++        DWORD bytes{};
++        GetOverlappedResult(file, &op, &bytes, TRUE);
++    }
++    bool Start() {
++        if (!event) return false;
++        op.hEvent = event.get();
++        const DWORD size = static_cast<DWORD>(data.size());
++        const BOOL ok = input ? ReadFile(file, data.data(), size, nullptr, &op)
++                              : WriteFile(file, data.data(), size, nullptr, &op);
++        pending = ok || GetLastError() == ERROR_IO_PENDING;
++        return pending;
++    }
++};
++
++bool Valid(const Header& h) {
++    if (Read32(h, 8) != kDevice || Read32(h, 12) > 1 || Read32(h, 16) > 15) return false;
++    if (Read32(h, 0) == 2) return Read32(h, 16) == 0;
++    const U32 packets = Read32(h, 32);
++    return Read32(h, 0) == 1 && Read32(h, 24) <= kMaxBytes && (!packets || packets == UINT32_MAX);
++}
++
++// All completions and replies are serialized by one event loop. Unlink reaps the
++// targeted operation before RET_UNLINK; no second RET_SUBMIT is sent for that URB.
++struct Session {
++    HANDLE file;
++    const Device& device;
++    std::function<bool(Bytes)> send;
++    std::function<void()> ready;
++    std::list<Transfer> pending;
++    bool announced{}, configured{};
++    bool serialStateSent{};
++    U32 notification{};  // One waiting CDC SERIAL_STATE interrupt, no device read.
++    bool waiting{};
++
++    bool Reply(U32 seq, int status, Bytes data = {}, U32 written = 0, bool unlink = false) const {
++        Header reply{};
++        Write32(reply, 0, unlink ? 4 : 3);
++        Write32(reply, 4, seq);
++        Write32(reply, 20, static_cast<U32>(status));
++        Write32(reply, 24, written + static_cast<U32>(data.size()));
++        return send(reply) && (data.empty() || send(data));
++    }
++
++    bool Control(const Header& h, Bytes payload) {
++        const U32 seq = Read32(h, 4), size = Read32(h, 24);
++        const unsigned type = h[40], request = h[41], value = Le16(h, 42), index = Le16(h, 44);
++        const bool hid = device.kind == Kind::Fido;
++        if (size != Le16(h, 46) || (size && (type >> 7) != Read32(h, 12))) return Reply(seq, kStall);
++        const auto get = [&](Bytes b) { return Reply(seq, 0, b.first(std::min<size_t>(size, b.size()))); };
++        if (request == 6 && type == 0x80 && value == 0x100) {
++            const Byte desc[]{18,1,0,2,static_cast<Byte>(hid ? 0 : 2),0,0,64,
++                              static_cast<Byte>(device.vid),static_cast<Byte>(device.vid >> 8),
++                              static_cast<Byte>(device.pid),static_cast<Byte>(device.pid >> 8),0,1,0,0,0,1};
++            return get(desc);
++        }
++        if (request == 6 && type == 0x80 && value == 0x200) {
++            const Bytes config = hid ? Bytes(kHid) : Bytes(kCdc);
++            return get(config);
++        }
++        if (request == 6 && type == 0x81 && hid && !index) {
++            if (value == 0x2200) return get(kReport);
++            if (value == 0x2100) return get(Bytes(kHid).subspan(18, 9));
++        }
++        if (type == 0 && request == 9 && value <= 1 && !size) { // SET_CONFIGURATION
++            if (!Reply(seq, 0)) return false;
++            configured = value == 1;
++            // Reading a descriptor is not enough: wait for the guest to select the configuration.
++            if (configured && !announced) {
++                announced = true;
++                ready();
++            }
++            return true;
++        }
++        if (type == 0x80 && request == 8) {
++            const Byte state[]{static_cast<Byte>(configured)};
++            return get(state);
++        }
++        constexpr Byte zeros[]{0,0};
++        if (type >= 0x80 && type <= 0x82 && request == 0) return get(zeros); // GET_STATUS
++        if (type == 0x81 && request == 10) return get(Bytes(zeros).first(1));
++        if (!size && ((type == 1 && request == 11 && !value) || (type == 2 && request == 1 && !value) ||
++                      (type == 0 && request == 5) || (hid && type == 0x21 && request == 10))) return Reply(seq, 0);
++        if (!hid && !index) {
++            DCB dcb{sizeof(DCB)};
++            if (type == 0xa1 && request == 0x21 && GetCommState(file, &dcb)) {
++                const Byte coding[]{static_cast<Byte>(dcb.BaudRate), static_cast<Byte>(dcb.BaudRate >> 8),
++                                    static_cast<Byte>(dcb.BaudRate >> 16), static_cast<Byte>(dcb.BaudRate >> 24),
++                                    dcb.StopBits, dcb.Parity, dcb.ByteSize};
++                return get(coding);
++            }
++            if (type == 0x21 && request == 0x20 && payload.size() == 7 && GetCommState(file, &dcb)) {
++                dcb.BaudRate = Le16(payload, 0) | (Le16(payload, 2) << 16);
++                dcb.StopBits = payload[4];
++                dcb.Parity = payload[5];
++                dcb.ByteSize = payload[6];
++                dcb.fParity = dcb.Parity != NOPARITY;
++                dcb.fBinary = TRUE;
++                dcb.fOutX = dcb.fInX = dcb.fNull = dcb.fOutxCtsFlow = dcb.fOutxDsrFlow = FALSE;
++                if (SetCommState(file, &dcb)) return Reply(seq, 0, {}, 7);
++            }
++            if (type == 0x21 && request == 0x22 && !size && value <= 3 && GetCommState(file, &dcb)) {
++                dcb.fDtrControl = value & 1 ? DTR_CONTROL_ENABLE : DTR_CONTROL_DISABLE;
++                dcb.fRtsControl = value & 2 ? RTS_CONTROL_ENABLE : RTS_CONTROL_DISABLE;
++                if (SetCommState(file, &dcb)) return Reply(seq, 0);
++            }
++        }
++        return Reply(seq, kStall);
++    }
++
++    bool Handle(const Header& h, Bytes payload) {
++        const U32 seq = Read32(h, 4), ep = Read32(h, 16), length = Read32(h, 24);
++        const bool input = Read32(h, 12) != 0, hid = device.kind == Kind::Fido;
++        if (Read32(h, 0) == 2) {
++            const U32 target = Read32(h, 20);
++            const auto it = std::ranges::find(pending, target, &Transfer::seq);
++            const bool interrupt = waiting && notification == target;
++            const bool found = interrupt || it != pending.end();
++            if (interrupt) waiting = false;
++            if (it != pending.end()) pending.erase(it);
++            return Reply(seq, found ? kUnlinked : 0, {}, 0, true);
++        }
++        if ((waiting && notification == seq) || std::ranges::find(pending, seq, &Transfer::seq) != pending.end()) return false;
++        if (!ep) return Control(h, payload);
++        if (!configured) return Reply(seq, kStall);
++        if (!hid && ep == 3 && input && length >= 10 && !waiting) {
++            if (!serialStateSent) {
++                // Report the actual modem status once. Leave further interrupts pending until unlink.
++                DWORD modem{};
++                GetCommModemStatus(file, &modem);
++                const Byte state[]{0xa1,0x20,0,0,0,0,2,0,
++                    static_cast<Byte>(((modem & MS_RLSD_ON) ? 1 : 0) | ((modem & MS_DSR_ON) ? 2 : 0)),0};
++                serialStateSent = true;
++                return Reply(seq, 0, state);
++            }
++            waiting = true;
++            notification = seq;
++            return true;
++        }
++        if (hid ? (ep != 1 || (input ? length < 64 : length != 64)) : ep != 2) return Reply(seq, kStall);
++        if (!length) return Reply(seq, 0);
++        if (pending.size() >= kMaxPending) return Reply(seq, -28); // ENOSPC
++        auto& t = pending.emplace_back(file, seq, input, hid ? 65 : length);
++        if (!input) std::ranges::copy(payload, t.data.begin() + (hid ? 1 : 0));
++        if (t.Start()) return true;
++        pending.pop_back();
++        return false;
++    }
++
++    bool Complete(size_t i) {
++        auto it = std::next(pending.begin(), static_cast<std::ptrdiff_t>(i));
++        DWORD n{};
++        const bool ok = GetOverlappedResult(file, &it->op, &n, FALSE) != FALSE;
++        it->pending = false;
++        if (!ok || n > it->data.size()) return false;
++        const bool hid = device.kind == Kind::Fido;
++        if (hid && (n != 65 || it->data[0] != 0)) return false;
++        const Bytes result = Bytes(it->data).first(n).subspan(hid ? 1 : 0);
++        const bool sent = it->input ? Reply(it->seq, 0, result) : Reply(it->seq, 0, {}, static_cast<U32>(result.size()));
++        pending.erase(it);
++        return sent;
++    }
++
++    void Run(SOCKET socket, HANDLE stop) {
++        Header h{};
++        std::vector<Byte> payload;
++        SocketIo rx{socket};
++        Byte ack{};
++        if (!send(kGreeting) || !rx.Start(&ack, 1, false)) return;
++        const HANDLE handshake[]{stop, rx.event.get()};
++        if (WaitForMultipleObjects(2, handshake, FALSE, 5000) != WAIT_OBJECT_0 + 1 || rx.Finish() != 1 || ack != 0) return;
++        const ULONGLONG deadline = GetTickCount64() + 15000;
++        size_t done = 0;
++        while (true) {
++            auto buf = payload.empty() ? std::span<Byte>(h) : std::span<Byte>(payload);
++            if (!rx.pending && !rx.Start(buf.data() + done, buf.size() - done, false)) return;
++            std::array<HANDLE, 2 + kMaxPending> events{stop};
++            DWORD count = 1;
++            for (const auto& t : pending) events[count++] = t.event.get();
++            events[count++] = rx.event.get();
++            const auto now = GetTickCount64();
++            if (!announced && now >= deadline) return;
++            const DWORD timeout = announced ? INFINITE : static_cast<DWORD>(deadline - now);
++            const DWORD index = WaitForMultipleObjects(count, events.data(), FALSE, timeout) - WAIT_OBJECT_0;
++            if (!index || index >= count) return;
++            if (index != count - 1) {
++                if (!Complete(index - 1)) return;
++                continue;
++            }
++            const DWORD n = rx.Finish();
++            if (!n) return;
++            done += n;
++            if (done < buf.size()) continue;
++            done = 0;
++            if (payload.empty()) {
++                if (!Valid(h)) return;
++                if (Read32(h, 0) == 1 && !Read32(h, 12) && Read32(h, 24)) {
++                    payload.resize(Read32(h, 24));
++                    continue;
++                }
++            }
++            if (!Handle(h, payload)) return;
++            payload.clear();
++        }
++    }
++};
++
++}  // namespace
++
++bool Serve(std::stop_token stop, SOCKET socket, const Device& device, std::function<void()> ready) {
++    if (stop.stop_requested() || (device.kind != Kind::Serial && device.kind != Kind::Fido)) return false;
++    const bool hid = device.kind == Kind::Fido;
++    FileHandle file(CreateFileW(device.path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
++                                OPEN_EXISTING, FILE_FLAG_OVERLAPPED, nullptr));
++    if (!file || (hid && !FidoCollection(file.get(), device))) return false;
++    SerialSettings serial{file.get()};
++    if (!hid && !serial.Init()) return false;
++    KernelHandle ended(CreateEventW(nullptr, TRUE, FALSE, nullptr));
++    Removal removal;
++    if (!ended || !removal.Watch(file.get(), ended.get())) return false;
++    const std::stop_callback cancel(stop, [&] { SetEvent(ended.get()); });
++    Session bridge{file.get(), device, [&](Bytes b) { return Send(socket, ended.get(), b); }, std::move(ready)};
++    bridge.Run(socket, ended.get());
++    return bridge.announced;
++}
++
++}  // namespace WN::Usb
+diff --git a/src/usb/Exporter.h b/src/usb/Exporter.h
+new file mode 100644
+index 0000000..9a34e54
+--- /dev/null
++++ b/src/usb/Exporter.h
+@@ -0,0 +1,14 @@
++// USB/IP stream for one selected USB interface. The host owns the connected Hyper-V socket.
++#pragma once
++#include <winsock2.h>
++#include "usb/Device.h"
++#include <functional>
++#include <stop_token>
++
++namespace WN::Usb {
++
++// ready fires once after the guest selects configuration 1; the return value
++// distinguishes a session which reached that point from a failed initial connection.
++bool Serve(std::stop_token stop, SOCKET socket, const Device& device, std::function<void()> ready);
++
++}  // namespace WN::Usb
+diff --git a/src/usb/Inventory.cpp b/src/usb/Inventory.cpp
+new file mode 100644
+index 0000000..2cbc054
+--- /dev/null
++++ b/src/usb/Inventory.cpp
+@@ -0,0 +1,170 @@
++// Native USB inventory. Only the selected interface (never the composite parent) is exported.
++#include "usb/Device.h"
++#include "support/Handle.h"
++#include <cfgmgr32.h>
++#include <initguid.h>
++#include <devpkey.h>
++#include <ntddser.h>
++#include <hidsdi.h>
++#include <algorithm>
++#include <cwctype>
++#include <map>
++#include <string_view>
++
++#pragma comment(lib, "cfgmgr32.lib")
++#pragma comment(lib, "hid.lib")
++
++namespace WN::Usb {
++namespace {
++
++std::wstring Id(DEVINST node) {
++    wchar_t id[MAX_DEVICE_ID_LEN]{};
++    return CM_Get_Device_IDW(node, id, MAX_DEVICE_ID_LEN, 0) == CR_SUCCESS ? id : L"";
++}
++
++// Both PnP and interface lists can grow between the two calls during hot-plug.
++template<class Size, class Read>
++std::vector<std::wstring> List(Size size, Read read) {
++    std::vector<std::wstring> result;
++    for (int attempt = 0; attempt < 3; ++attempt) {
++        ULONG chars = 0;
++        if (size(&chars) != CR_SUCCESS || !chars) break;
++        std::vector<wchar_t> buffer(static_cast<size_t>(chars) + 2);
++        const auto rc = read(buffer.data(), chars);
++        if (rc == CR_BUFFER_SMALL) continue;
++        if (rc == CR_SUCCESS) {
++            for (auto p = buffer.data(); *p; p += wcslen(p) + 1) result.emplace_back(p);
++        }
++        break;
++    }
++    return result;
++}
++
++std::vector<std::wstring> Interfaces(DEVINST node, GUID guid) {
++    auto id = Id(node);
++    if (id.empty()) return {};
++    return List([&](ULONG* n) { return CM_Get_Device_Interface_List_SizeW(n, &guid, id.data(), CM_GET_DEVICE_INTERFACE_LIST_PRESENT); },
++                [&](wchar_t* p, ULONG n) { return CM_Get_Device_Interface_ListW(&guid, id.data(), p, n, CM_GET_DEVICE_INTERFACE_LIST_PRESENT); });
++}
++
++std::wstring Property(DEVINST node, const DEVPROPKEY& key, DEVPROPTYPE expected = DEVPROP_TYPE_STRING) {
++    DEVPROPTYPE type{};
++    ULONG bytes = 0;
++    if (CM_Get_DevNode_PropertyW(node, &key, &type, nullptr, &bytes, 0) != CR_BUFFER_SMALL ||
++        type != expected || bytes < sizeof(wchar_t) || bytes % sizeof(wchar_t)) return {};
++    std::wstring value(bytes / sizeof(wchar_t), L'\0');
++    if (CM_Get_DevNode_PropertyW(node, &key, &type, reinterpret_cast<BYTE*>(value.data()), &bytes, 0) != CR_SUCCESS ||
++        type != expected || value.back() != 0) return {};
++    value.pop_back();
++    return value;
++}
++
++bool HasId(DEVINST node, const DEVPROPKEY& key, const wchar_t* wanted) {
++    const auto values = Property(node, key, DEVPROP_TYPE_STRING_LIST);
++    for (auto p = values.c_str(); p < values.c_str() + values.size() && *p; p += wcslen(p) + 1) {
++        if (_wcsicmp(p, wanted) == 0) return true;
++    }
++    return false;
++}
++
++bool IsFido(const std::wstring& path) {
++    // Metadata only. Do not claim a device, read a report or send a feature request here.
++    FileHandle file(CreateFileW(path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr));
++    PHIDP_PREPARSED_DATA data{};
++    if (!file || !HidD_GetPreparsedData(file.get(), &data)) return false;
++    ScopeExit freeData([&] { HidD_FreePreparsedData(data); });
++    HIDP_CAPS caps{};
++    return HidP_GetCaps(data, &caps) == HIDP_STATUS_SUCCESS && caps.UsagePage == 0xf1d0 && caps.Usage == 1 &&
++           caps.InputReportByteLength == 65 && caps.OutputReportByteLength == 65;
++}
++
++bool ParseIds(std::wstring_view part, Device& row) {
++    unsigned vid{}, pid{};
++    if (part.size() < 17 || part.substr(0, 4) != L"VID_" || part.substr(8, 5) != L"&PID_" ||
++        (part.size() > 17 && part[17] != L'&')) return false;
++    constexpr std::wstring_view hex = L"0123456789ABCDEF";
++    for (size_t i = 0; i < 4; ++i) {
++        const auto v = hex.find(part[i + 4]), p = hex.find(part[i + 13]);
++        if (v == hex.npos || p == hex.npos) return false;
++        vid = vid * 16 + static_cast<unsigned>(v);
++        pid = pid * 16 + static_cast<unsigned>(p);
++    }
++    row.vid = static_cast<std::uint16_t>(vid);
++    row.pid = static_cast<std::uint16_t>(pid);
++    return vid != 0;
++}
++
++void AddFunction(std::vector<Device>& rows, const Device& parent, DEVINST function) {
++    const auto service = Property(function, DEVPKEY_Device_Service);
++    if (_wcsicmp(service.c_str(), L"usbser") == 0 &&
++        HasId(function, DEVPKEY_Device_CompatibleIds, L"USB\\Class_02&SubClass_02")) {
++        for (const auto& path : Interfaces(function, GUID_DEVINTERFACE_COMPORT)) {
++            auto row = parent;
++            row.path = path;
++            row.kind = Kind::Serial;
++            auto label = Property(function, DEVPKEY_Device_FriendlyName);
++            if (!label.empty()) row.name = std::move(label);
++            rows.push_back(std::move(row));
++        }
++    } else if (_wcsicmp(service.c_str(), L"HidUsb") == 0) {
++        GUID hid{};
++        HidD_GetHidGuid(&hid);
++        DEVINST child{};
++        if (CM_Get_Child(&child, function, 0) != CR_SUCCESS) return;
++        do {
++            if (!HasId(child, DEVPKEY_Device_HardwareIds, L"HID_DEVICE_UP:F1D0_U:0001")) continue;
++            for (const auto& path : Interfaces(child, hid)) {
++                if (!IsFido(path)) continue;
++                auto row = parent;
++                row.path = path;
++                row.kind = Kind::Fido;
++                rows.push_back(std::move(row));
++            }
++        } while (CM_Get_Sibling(&child, child, 0) == CR_SUCCESS);
++    }
++}
++
++}  // namespace
++
++std::vector<Device> Enumerate() {
++    constexpr ULONG flags = CM_GETIDLIST_FILTER_ENUMERATOR | CM_GETIDLIST_FILTER_PRESENT;
++    auto ids = List([](ULONG* n) { return CM_Get_Device_ID_List_SizeW(n, L"USB", flags); },
++                    [](wchar_t* p, ULONG n) { return CM_Get_Device_ID_ListW(L"USB", p, n, flags); });
++    std::map<DEVINST, Device> parents;
++    std::multimap<DEVINST, DEVINST> functions;
++    for (auto& id : ids) {
++        DEVINST node{};
++        if (CM_Locate_DevNodeW(&node, id.data(), CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS) continue;
++        const auto end = id.find(L'\\', 4);
++        if (end == id.npos) continue;
++        // PnP IDs are case-insensitive. Never use the instance suffix (often a serial) for display.
++        for (size_t i = 0; i < end; ++i) id[i] = static_cast<wchar_t>(std::towupper(id[i]));
++        if (!id.starts_with(L"USB\\")) continue;
++        const std::wstring_view part(id.data() + 4, end - 4);
++        if (part.contains(L"&MI_")) {
++            DEVINST parent{};
++            if (CM_Get_Parent(&parent, node, 0) == CR_SUCCESS) functions.emplace(parent, node);
++            continue;
++        }
++        auto& row = parents[node];
++        row.name = Property(node, DEVPKEY_Device_BusReportedDeviceDesc);
++        if (row.name.empty()) row.name = Property(node, DEVPKEY_Device_FriendlyName);
++        if (row.name.empty()) row.name = Property(node, DEVPKEY_Device_DeviceDesc);
++        if (row.name.empty()) row.name = part;
++        row.location = Property(node, DEVPKEY_Device_LocationInfo);
++        if (ParseIds(part, row)) functions.emplace(node, node);
++    }
++    std::vector<Device> rows;
++    for (auto& [node, row] : parents) {
++        const auto before = rows.size();
++        if (row.vid) {
++            const auto [first, last] = functions.equal_range(node);
++            for (auto it = first; it != last; ++it) AddFunction(rows, row, it->second);
++        }
++        if (before == rows.size()) rows.push_back(std::move(row));
++    }
++    std::ranges::sort(rows, {}, &Device::name);
++    return rows;
++}
++
++}  // namespace WN::Usb
+diff --git a/src/usb/README.md b/src/usb/README.md
+new file mode 100644
+index 0000000..8646b21
+--- /dev/null
++++ b/src/usb/README.md
+@@ -0,0 +1,76 @@
++# USB interfaces in Android
++
++Start WSA, open **Android › USB devices** (Ctrl+U) and confirm one interface.
++Use **Show unavailable devices** to see the rest of the USB inventory. The list is
++local; browsing it neither claims devices nor starts Android. An Android app must
++still obtain Android USB permission. **Disconnect** returns the interface to Windows.
++Closing the picker does not disconnect it. There is no persistent assignment or
++automatic reconnect after removal, host exit or VM shutdown.
++
++## Scope
++
++* FIDO HID: usage page 0xF1D0, usage 1, unnumbered 64-byte reports. HIDClass adds
++  the zero report ID on Windows only. No OTP keyboard or CCID interface is exported.
++* Serial: USB CDC-ACM with the Windows inbox usbser driver. Bulk data, line coding
++  and DTR/RTS are mapped to the COM handle. Only the initial modem state is reported.
++  Vendor-specific serial protocols, isochronous transfers and whole-device capture
++  are out of scope.
++
++The host synthesizes one full-speed USB configuration for the selected function,
++retaining VID:PID but not the hardware serial number. This is not a bit-for-bit
++copy of the physical device. Software expecting a composite layout or proprietary
++control requests may not recognize it. If the interface cannot be opened exclusively,
++the connection fails without replacing a driver or changing Windows services.
++
++## Ownership and trust
++
++The approved background host starts the bridge only for a publisher-signed executable
++and an installed release that passes the existing signed-catalog check. A local
++unsigned build can test the picker and protocol, not attach through this bridge.
++The GUI uses a local, remote-rejecting named pipe scoped to the elevated user's
++session; both ends check elevation, user and session. This is not isolation from
++other administrators. The host matches the selected path, class and IDs against a
++fresh enumeration. Device paths can contain serial numbers; do not log them.
++
++For each selection the host connects once to the WSA VM via AF_HYPERV (WSUB,
++0x57535542). The guest acknowledges the 16-byte WSU1 preface before handing the
++same stream to VHCI. Acknowledgement alone never marks a device connected: the host
++waits for SET_CONFIGURATION(1). This shows kernel configuration, not that an app
++has received permission. The host handles USB/IP SUBMIT and UNLINK, caps transfer
++size at 64 KiB and outstanding device I/O at 32, and cancels pending operations
++on stream loss. There is no network listener, ADB session, installer payload,
++third-party driver or separate exporter process.
++
++## Offline checks
++
++From a VS x64 Developer PowerShell at the repository root, run the usual build
++and `bin\WSA-Next.exe lng-check`. For the standalone tests (assertions enabled):
++
++```powershell
++foreach ($test in 'InventoryTest','HostTest','ExporterTest') {
++    cl /nologo /std:c++latest /EHsc /W4 /WX /utf-8 /DNOMINMAX /DWIN32_LEAN_AND_MEAN /DUNICODE /D_UNICODE /Isrc "/Fo$test.obj" "/Fe$test.exe" "src\usb\tests\$test.cpp" advapi32.lib ws2_32.lib
++    if ($LASTEXITCODE) { throw "$test build failed" }
++    & ".\$test.exe"
++    if ($LASTEXITCODE) { throw "$test failed" }
++}
++```
++
++These tests use fake PnP nodes, a stub VM, private byte streams and AF_UNIX.
++They do not exercise Hyper-V, signed-host startup, physical devices or Android apps.
++
++## Release acceptance on a signed pair
++
++1. Verify the unsigned host and a mismatched guest cannot attach. With the signed
++   pair, check Enforcing and examine AVC denials. Leave Android debugging disabled.
++2. First use a disposable CDC-ACM loopback adapter. Check VID:PID, Android permission
++   denial then grant, and a byte-for-byte round trip at two baud rates. Close and
++   reopen the picker during I/O; disconnect and reopen the COM port in Windows.
++3. With a dedicated FIDO test key and a disposable relying party, verify the HID
++   report descriptor, CTAPHID_INIT and a user-present assertion. Verify that no
++   keyboard or smart-card function has appeared in Android. Never record credentials.
++4. Repeat with an outstanding read: physically unplug, then in a separate run stop
++   the VM. Confirm Windows regains the handle, there is no silent reattach and a
++   subsequent explicit connection works. Check that no network port was created.
++
++Rollback: disconnect before restoring the previous signed host and matching Android
++release. No USB filter, driver binding, firewall rule or device share needs removal.
+diff --git a/src/usb/UsbBridge.cpp b/src/usb/UsbBridge.cpp
+new file mode 100644
+index 0000000..f9278ea
+--- /dev/null
++++ b/src/usb/UsbBridge.cpp
+@@ -0,0 +1,218 @@
++// USB control stays in this user's elevated desktop session. Only URBs cross Hyper-V.
++#include <winsock2.h>
++#include <Windows.h>
++#include <sddl.h>
++#include "usb/UsbBridge.h"
++#include "usb/Device.h"
++#include "usb/Exporter.h"
++#include "host/Guest.h"
++#include "support/Handle.h"
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <format>
++#include <thread>
++
++namespace WN::Usb {
++namespace {
++constexpr std::uint32_t kPort = 0x57535542; // WSUB
++enum class Op : unsigned { Query, Attach, Detach };
++struct Request {
++    Op op{};
++    Kind kind{};
++    std::uint16_t vid{}, pid{};
++    wchar_t path[1024]{};
++};
++struct Reply {
++    State state{};
++    unsigned accepted{};
++    wchar_t path[1024]{};
++};
++
++std::wstring PipeName() {
++    DWORD session = 0;
++    if (!ProcessIdToSessionId(GetCurrentProcessId(), &session) || !session) return {};
++    return std::format(LR"(\\.\pipe\WSA-Next.USB.1.{})", session);
++}
++
++// Check both ends before sharing a device path. The client opens with identification
++// only; the host never impersonates it. A non-elevated process cannot act as either end.
++bool Peer(HANDLE pipe, bool server) {
++    ULONG pid = 0;
++    if (!(server ? GetNamedPipeServerProcessId(pipe, &pid) : GetNamedPipeClientProcessId(pipe, &pid))) return false;
++    DWORD session, own;
++    if (!ProcessIdToSessionId(pid, &session) || !ProcessIdToSessionId(GetCurrentProcessId(), &own) || session != own) return false;
++    const KernelHandle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
++    KernelHandle token;
++    if (!process || !OpenProcessToken(process.get(), TOKEN_QUERY, token.put())) return false;
++    TOKEN_ELEVATION elevation{};
++    DWORD bytes;
++    if (!GetTokenInformation(token.get(), TokenElevation, &elevation, sizeof elevation, &bytes) || !elevation.TokenIsElevated) return false;
++    alignas(TOKEN_USER) BYTE user[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE], current[sizeof user];
++    return GetTokenInformation(token.get(), TokenUser, user, sizeof user, &bytes) &&
++           GetTokenInformation(GetCurrentProcessToken(), TokenUser, current, sizeof current, &bytes) &&
++           EqualSid(reinterpret_cast<TOKEN_USER*>(user)->User.Sid, reinterpret_cast<TOKEN_USER*>(current)->User.Sid);
++}
++
++bool Finish(HANDLE pipe, OVERLAPPED& io, BOOL done, DWORD expected, DWORD timeout) {
++    if (!done && GetLastError() != ERROR_IO_PENDING) return false;
++    DWORD bytes = 0;
++    if (!done && WaitForSingleObject(io.hEvent, timeout) != WAIT_OBJECT_0) {
++        CancelIoEx(pipe, &io);
++        GetOverlappedResult(pipe, &io, &bytes, TRUE);
++        return false;
++    }
++    return GetOverlappedResult(pipe, &io, &bytes, TRUE) && bytes == expected;
++}
++
++template<class T>
++bool Transfer(HANDLE pipe, T& value, bool write) {
++    const KernelHandle event(CreateEventW(nullptr, TRUE, FALSE, nullptr));
++    if (!event) return false;
++    OVERLAPPED io{};
++    io.hEvent = event.get();
++    const BOOL done = write ? WriteFile(pipe, &value, sizeof value, nullptr, &io) : ReadFile(pipe, &value, sizeof value, nullptr, &io);
++    return Finish(pipe, io, done, sizeof value, 350);
++}
++
++Reply Call(Op op, const Device* device = nullptr) {
++    Request request{op};
++    if (device) {
++        if (device->path.empty() || device->path.size() >= std::size(request.path)) return {};
++        request.kind = device->kind;
++        request.vid = device->vid;
++        request.pid = device->pid;
++        std::copy(device->path.begin(), device->path.end(), request.path);
++    }
++    const auto name = PipeName();
++    if (name.empty()) return {};
++    auto open = [&] {
++        return CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
++                           FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
++    };
++    FileHandle pipe(open());
++    if (!pipe && GetLastError() == ERROR_PIPE_BUSY && WaitNamedPipeW(name.c_str(), 100)) pipe.reset(open());
++    Reply reply{};
++    if (!pipe || !Peer(pipe.get(), true) || !Transfer(pipe.get(), request, true) ||
++        !Transfer(pipe.get(), reply, false) || reply.path[std::size(reply.path) - 1] || reply.state > State::Failed) return {};
++    BYTE ack = 1;
++    Transfer(pipe.get(), ack, true); // server may now discard this pipe instance
++    return reply;
++}
++
++// Exactly one worker. Only the host control thread touches the selected path;
++// the worker publishes progress but never retries or reattaches after unplug.
++struct Session {
++    std::atomic<State> state{State::Idle};
++    std::wstring path;
++    std::jthread worker;
++
++    void Start(Request request) {
++        path = request.path;
++        state = State::Connecting;
++        worker = std::jthread([this, request](std::stop_token stop) {
++            const auto run = [&] {
++                const auto devices = Enumerate();
++                auto found = std::ranges::find_if(devices, [&](const Device& d) {
++                    return d.kind == request.kind && d.path == request.path && d.vid == request.vid && d.pid == request.pid;
++                });
++                if (found == devices.end() || stop.stop_requested()) return;
++                const auto vm = Guest::FindWsaVm();
++                if (!vm || stop.stop_requested()) return;
++                const SOCKET s = Guest::ConnectOnce(vm->id, kPort);
++                if (s == INVALID_SOCKET) return;
++                {
++                    const std::stop_callback cancel(stop, [s] { shutdown(s, SD_BOTH); });
++                    if (!stop.stop_requested()) Serve(stop, s, *found, [this] { state = State::Connected; });
++                }
++                closesocket(s);
++            };
++            run();
++            state = stop.stop_requested() || state == State::Connected ? State::Idle : State::Failed;
++        });
++    }
++
++    Reply Handle(const Request& request) {
++        Reply reply{};
++        const State before = state.load();
++        const bool active = before == State::Connecting || before == State::Connected;
++        switch (request.op) {
++        case Op::Query: reply.accepted = 1; break;
++        case Op::Attach:
++            if (!active && request.path[0] && !request.path[std::size(request.path) - 1] &&
++                (request.kind == Kind::Fido || request.kind == Kind::Serial)) {
++                Start(request);
++                reply.accepted = 1;
++            }
++            break;
++        case Op::Detach:
++            if (active) worker.request_stop();
++            reply.accepted = 1;
++            break;
++        }
++        reply.state = state.load();
++        if (reply.state == State::Connecting || reply.state == State::Connected)
++            std::copy(path.begin(), path.end(), reply.path);
++        return reply;
++    }
++};
++}  // namespace
++
++Status Query() {
++    const auto reply = Call(Op::Query);
++    return {reply.state, reply.path};
++}
++bool Connect(const Device& device) { return Call(Op::Attach, &device).accepted != 0; }
++bool Disconnect() { return Call(Op::Detach).accepted != 0; }
++
++void Run(std::stop_token stop) {
++    const auto name = PipeName();
++    PSECURITY_DESCRIPTOR sd = nullptr;
++    if (name.empty() || !ConvertStringSecurityDescriptorToSecurityDescriptorW(
++            L"D:P(A;;GA;;;BA)S:(ML;;NW;;;HI)", SDDL_REVISION_1, &sd, nullptr)) return;
++    SECURITY_ATTRIBUTES attributes{sizeof attributes, sd, FALSE};
++    const FileHandle pipe(CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
++        PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS, 1, sizeof(Reply), sizeof(Request), 0, &attributes));
++    LocalFree(sd);
++    const KernelHandle event(CreateEventW(nullptr, TRUE, FALSE, nullptr));
++    const KernelHandle quit(CreateEventW(nullptr, TRUE, FALSE, nullptr));
++    WSADATA wsa{};
++    if (!pipe || !event || !quit || WSAStartup(MAKEWORD(2, 2), &wsa)) return;
++    {
++        Session session;
++        const std::stop_callback cancel(stop, [&] { SetEvent(quit.get()); });
++        while (!stop.stop_requested()) {
++            OVERLAPPED io{};
++            io.hEvent = event.get();
++            ResetEvent(io.hEvent);
++            if (!ConnectNamedPipe(pipe.get(), &io)) {
++                const DWORD error = GetLastError();
++                if (error == ERROR_IO_PENDING) {
++                    const HANDLE waits[]{quit.get(), io.hEvent};
++                    DWORD bytes;
++                    if (WaitForMultipleObjects(2, waits, FALSE, INFINITE) != WAIT_OBJECT_0 + 1) {
++                        CancelIoEx(pipe.get(), &io);
++                        GetOverlappedResult(pipe.get(), &io, &bytes, TRUE);
++                        break;
++                    }
++                    if (!GetOverlappedResult(pipe.get(), &io, &bytes, FALSE)) {
++                        DisconnectNamedPipe(pipe.get());
++                        continue;
++                    }
++                } else if (error == ERROR_NO_DATA) {
++                    DisconnectNamedPipe(pipe.get());
++                    continue;
++                } else if (error != ERROR_PIPE_CONNECTED) break;
++            }
++            Request request{};
++            if (!stop.stop_requested() && Peer(pipe.get(), false) && Transfer(pipe.get(), request, false)) {
++                auto reply = session.Handle(request);
++                BYTE ack{};
++                if (Transfer(pipe.get(), reply, true)) Transfer(pipe.get(), ack, false);
++            }
++            DisconnectNamedPipe(pipe.get());
++        }
++    }
++    WSACleanup();
++}
++}  // namespace WN::Usb
+diff --git a/src/usb/UsbBridge.h b/src/usb/UsbBridge.h
+new file mode 100644
+index 0000000..b4cfeef
+--- /dev/null
++++ b/src/usb/UsbBridge.h
+@@ -0,0 +1,7 @@
++#pragma once
++#include <stop_token>
++
++namespace WN::Usb {
++// Runs only in the verified background host. No attachment survives host stop.
++void Run(std::stop_token stop);
++}
+diff --git a/src/usb/tests/ExporterTest.cpp b/src/usb/tests/ExporterTest.cpp
+new file mode 100644
+index 0000000..e9d7f6a
+--- /dev/null
++++ b/src/usb/tests/ExporterTest.cpp
+@@ -0,0 +1,172 @@
++// Standalone offline protocol test; build this file alone, not as part of WSA-Next.exe.
++// cl /std:c++latest /EHsc /W4 /WX /DNOMINMAX /DWIN32_LEAN_AND_MEAN /Isrc src\usb\tests\ExporterTest.cpp
++#include "../Exporter.cpp"
++#include <afunix.h>
++#include <thread>
++#include <cassert>
++#include <cstdio>
++#include <string>
++
++namespace WN::Usb {
++namespace {
++
++Header Submit(U32 seq, U32 ep, bool in, U32 size, Byte type = 0, Byte request = 0, unsigned value = 0) {
++    Header h{};
++    Write32(h, 0, 1);
++    Write32(h, 4, seq);
++    Write32(h, 8, kDevice);
++    Write32(h, 12, in);
++    Write32(h, 16, ep);
++    Write32(h, 24, size);
++    h[40] = type;
++    h[41] = request;
++    h[42] = static_cast<Byte>(value);
++    h[43] = static_cast<Byte>(value >> 8);
++    h[46] = static_cast<Byte>(size);
++    h[47] = static_cast<Byte>(size >> 8);
++    return h;
++}
++
++// A filesystem-local socket exercises fragmented WSU1/USB-IP frames, cancellation
++// and peer exit using the real Winsock overlapped path, without any network port.
++void Wire(bool cancel) {
++    SOCKADDR_UN addr{};
++    addr.sun_family = AF_UNIX;
++    const auto filename = "wsa-usb-test-" + std::to_string(GetCurrentProcessId()) + ".sock";
++    assert(strcpy_s(addr.sun_path, filename.c_str()) == 0);
++    const auto endpoint = reinterpret_cast<const sockaddr*>(&addr);
++    SOCKET server = socket(AF_UNIX, SOCK_STREAM, 0), client = socket(AF_UNIX, SOCK_STREAM, 0);
++    assert(server != INVALID_SOCKET && client != INVALID_SOCKET);
++    assert(!bind(server, endpoint, sizeof addr) && !listen(server, 1) && !connect(client, endpoint, sizeof addr));
++    SOCKET host = accept(server, nullptr, nullptr);
++    assert(host != INVALID_SOCKET);
++    closesocket(server);
++    KernelHandle ended(CreateEventW(nullptr, TRUE, FALSE, nullptr));
++    Device d{Kind::Fido, {}, {}, {}, 0x1234, 0x5678};
++    unsigned ready = 0;
++    std::jthread thread([&] {
++        Session s{INVALID_HANDLE_VALUE, d, [&](Bytes b) { return Send(host, ended.get(), b); }, [&] { ++ready; }};
++        s.Run(host, ended.get());
++        closesocket(host);
++    });
++    const auto receive = [&](size_t count) {
++        std::vector<Byte> b(count);
++        for (size_t i = 0; i < count;) {
++            const int n = recv(client, reinterpret_cast<char*>(b.data() + i), static_cast<int>(count - i), 0);
++            assert(n > 0);
++            i += n;
++        }
++        return b;
++    };
++    assert(std::ranges::equal(receive(16), kGreeting));
++    const Byte ack[]{0};
++    assert(Send(client, ended.get(), ack));
++    const auto config = Submit(31, 0, true, 41, 0x80, 6, 0x200);
++    assert(Send(client, ended.get(), Bytes(config).first(7)));
++    assert(Send(client, ended.get(), Bytes(config).subspan(7)));
++    auto reply = receive(89);
++    assert(Read32(reply, 4) == 31 && Read32(reply, 24) == 41 && reply[49] == 2);
++    assert(Send(client, ended.get(), Submit(33, 0, false, 0, 0, 9, 1)));
++    assert(Read32(receive(48), 4) == 33);
++    // A partial OUT payload must not pin the exporter if the VM exits or the user detaches.
++    assert(Send(client, ended.get(), Submit(32, 1, false, 64)));
++    assert(Send(client, ended.get(), ack));
++    if (cancel) SetEvent(ended.get());
++    else closesocket(client);
++    assert(WaitForSingleObject(thread.native_handle(), 5000) == WAIT_OBJECT_0);
++    thread.join();
++    if (cancel) closesocket(client);
++    assert(ready == 1);
++    assert(DeleteFileA(filename.c_str()));
++}
++
++void Check() {
++    // Local, disposable byte stream in place of HIDClass/usbser. The actual asynchronous
++    // ReadFile/WriteFile/CancelIoEx and completion path run without touching USB.
++    const auto name = L"\\\\.\\pipe\\WsaUsbExporterTest-" + std::to_wstring(GetCurrentProcessId());
++    FileHandle dev(CreateNamedPipeW(name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
++                                    PIPE_REJECT_REMOTE_CLIENTS, 1, 4096, 4096, 0, nullptr));
++    FileHandle client(CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr));
++    assert(dev && client);
++    std::vector<Byte> reply;
++    Device d{Kind::Fido, {}, {}, {}, 0x1234, 0x5678};
++    unsigned ready = 0;
++    Session s{dev.get(), d, [&](Bytes b) {
++        reply.insert(reply.end(), b.begin(), b.end());
++        return true;
++    }, [&] { ++ready; }};
++    const auto call = [&](const Header& h, Bytes data = {}) {
++        reply.clear();
++        assert(Valid(h) && s.Handle(h, data));
++    };
++    Header h = Submit(1, 0, true, 18, 0x80, 6, 0x100);
++    call(h);
++    assert(reply.size() == 48 + 18 && Read32(reply, 0) == 3 && Read32(reply, 4) == 1 &&
++           Read32(reply, 8) == 0 && Read32(reply, 24) == 18 && Le16(reply, 56) == d.vid &&
++           Le16(reply, 58) == d.pid && reply[64] == 0);
++    for (auto [offset, value] : {std::pair{0, 5u}, {8, 0u}, {12, 2u}, {16, 16u}, {24, 65537u}, {32, 1u}}) {
++        auto invalid = h;
++        Write32(invalid, offset, value);
++        assert(!Valid(invalid));
++    }
++    Write32(h, 32, UINT32_MAX);
++    assert(Valid(h));
++    call(Submit(2, 0, true, 9, 0x80, 6, 0x200));
++    assert(reply.size() == 57 && Le16(reply, 50) == 41 && !ready);
++    call(Submit(3, 0, true, 255, 0x80, 6, 0x200));
++    assert(reply.size() == 89 && !ready && reply[62] == 3 && reply[77] == 0x81 && reply[84] == 1);
++    call(Submit(4, 0, true, 100, 0x81, 6, 0x2200));
++    assert(reply.size() == 48 + sizeof kReport && Le16(reply, 49) == 0xf1d0);
++    call(Submit(5, 0, false, 0, 0, 9, 1));
++    assert(s.configured && ready == 1);
++    call(Submit(6, 1, true, 64));
++    assert(reply.empty() && s.pending.size() == 1);
++    std::array<Byte, 64> out{};
++    out[0] = 0xaa;
++    out[63] = 0x55;
++    call(Submit(7, 1, false, 64), out);
++    assert(s.pending.size() == 2);
++    assert(WaitForSingleObject(s.pending.back().event.get(), 1000) == WAIT_OBJECT_0 && s.Complete(1));
++    assert(reply.size() == 48 && Read32(reply, 4) == 7 && Read32(reply, 24) == 64);
++    DWORD n{};
++    std::array<Byte, 65> packet{};
++    assert(ReadFile(client.get(), packet.data(), 65, &n, nullptr) && n == 65);
++    assert(!packet[0] && packet[1] == 0xaa && packet[64] == 0x55);
++    reply.clear();
++    assert(WriteFile(client.get(), packet.data(), 65, &n, nullptr) && n == 65);
++    assert(WaitForSingleObject(s.pending.front().event.get(), 1000) == WAIT_OBJECT_0 && s.Complete(0));
++    assert(reply.size() == 112 && Read32(reply, 4) == 6 && reply[48] == 0xaa && reply[111] == 0x55);
++    call(Submit(8, 1, true, 64));
++    Header cancel = Submit(9, 0, false, 0);
++    Write32(cancel, 0, 2);
++    Write32(cancel, 20, 8);
++    call(cancel);
++    assert(s.pending.empty() && Read32(reply, 0) == 4 && Read32(reply, 20) == static_cast<U32>(kUnlinked));
++    call(cancel);
++    assert(Read32(reply, 20) == 0);
++    call(Submit(10, 1, false, 63), Bytes(out).first(63));
++    assert(Read32(reply, 20) == static_cast<U32>(kStall));
++    d.kind = Kind::Serial;
++    call(Submit(11, 0, true, 67, 0x80, 6, 0x200));
++    assert(ready == 1 && reply.size() == 115 && reply[52] == 2 && reply[62] == 2);
++    call(Submit(12, 2, true, 4096));
++    assert(WriteFile(client.get(), out.data(), 7, &n, nullptr));
++    assert(WaitForSingleObject(s.pending.front().event.get(), 1000) == WAIT_OBJECT_0 && s.Complete(0));
++    assert(reply.size() == 55 && reply[48] == 0xaa && Read32(reply, 24) == 7);
++    for (U32 i = 0; i <= kMaxPending; ++i) call(Submit(13 + i, 2, true, 64));
++    assert(s.pending.size() == kMaxPending && Read32(reply, 20) == static_cast<U32>(-28));
++    client.reset();
++    assert(WaitForSingleObject(s.pending.front().event.get(), 1000) == WAIT_OBJECT_0 && !s.Complete(0));
++}
++}  // namespace
++}  // namespace WN::Usb
++
++int main() {
++    WSADATA data{};
++    assert(!WSAStartup(MAKEWORD(2, 2), &data));
++    WN::Usb::Wire(false);
++    WN::Usb::Wire(true);
++    WSACleanup();
++    WN::Usb::Check();
++    std::puts("PASS: framing, descriptors, bounded queue, HID IN/OUT, CDC short read, unlink, peer loss");
++}
+diff --git a/src/usb/tests/HostTest.cpp b/src/usb/tests/HostTest.cpp
+new file mode 100644
+index 0000000..7dcbb96
+--- /dev/null
++++ b/src/usb/tests/HostTest.cpp
+@@ -0,0 +1,69 @@
++// Offline lifecycle test. No real VM, pipe listener or device is opened.
++// cl /std:c++latest /EHsc /W4 /WX /DNOMINMAX /DWIN32_LEAN_AND_MEAN /Isrc src\usb\tests\HostTest.cpp advapi32.lib ws2_32.lib
++#include "../UsbBridge.cpp"
++#include <cassert>
++#include <chrono>
++#include <cstdio>
++
++namespace WN::Guest {
++std::optional<WsaVm> FindWsaVm() { return WsaVm{}; }
++std::uintptr_t ConnectOnce(const GUID&, std::uint32_t port) {
++    assert(port == 0x57535542);
++    return socket(AF_UNIX, SOCK_STREAM, 0); // unconnected stand-in; never bound
++}
++}
++
++namespace WN::Usb {
++std::atomic<bool> removed{};
++std::atomic<int> opens{};
++std::vector<Device> Enumerate() { return {{Kind::Fido, L"test-key", {}, {}, 1, 2}}; }
++bool Serve(std::stop_token stop, SOCKET, const Device& device, std::function<void()> ready) {
++    assert(device.path == L"test-key");
++    ++opens;
++    ready();
++    while (!stop.stop_requested() && !removed) Sleep(1);
++    --opens;
++    return true;
++}
++
++void Test() {
++    Session session;
++    auto wait = [&](State target) {
++        const auto deadline = GetTickCount64() + 3000;
++        while (session.Handle({}).state != target) {
++            assert(GetTickCount64() < deadline);
++            Sleep(1);
++        }
++    };
++    Request request{Op::Attach, Kind::Blocked, 1, 2, L"test-key"};
++    assert(!session.Handle(request).accepted);
++    request.kind = Kind::Fido;
++    request.pid = 3;
++    assert(session.Handle(request).accepted);
++    wait(State::Failed);
++    assert(!opens);
++    request.pid = 2;
++    for (int i = 0; i < 3; ++i) {
++        assert(session.Handle(request).accepted);
++        wait(State::Connected);
++        assert(opens == 1 && !session.Handle(request).accepted);
++        // No UI owner: a new query must still identify the active interface.
++        assert(std::wstring(session.Handle({}).path) == request.path);
++        if (i == 2) break; // host shutdown joins the active worker
++        if (i == 0) assert(session.Handle({Op::Detach}).accepted);
++        else removed = true;
++        wait(State::Idle);
++        assert(!opens && !session.Handle({}).path[0]);
++        removed = false;
++    }
++}
++}
++
++int main() {
++    WSADATA data{};
++    assert(!WSAStartup(MAKEWORD(2, 2), &data));
++    WN::Usb::Test();
++    assert(!WN::Usb::opens);
++    WSACleanup();
++    std::puts("PASS: identity mismatch, retry, duplicate, reopen, detach, peer loss and host stop");
++}
+diff --git a/src/usb/tests/InventoryTest.cpp b/src/usb/tests/InventoryTest.cpp
+new file mode 100644
+index 0000000..5c5fcb6
+--- /dev/null
++++ b/src/usb/tests/InventoryTest.cpp
+@@ -0,0 +1,152 @@
++// Synthetic PnP tree. All discovery calls below are local substitutes; no physical USB access.
++#include "support/Handle.h"
++#include <cfgmgr32.h>
++
++#include <devpkey.h>
++#include <ntddser.h>
++#include <hidsdi.h>
++#include <cassert>
++#include <cstdio>
++#include <string>
++#include <vector>
++#include <algorithm>
++using namespace std::literals;
++namespace fake {
++const std::vector<std::wstring> ids = {L"USB\\ROOT_HUB30\\secret",
++                                       L"USB\\VID_1050&PID_0407\\private",
++                                       L"USB\\VID_1050&PID_0407&MI_01\\otp",
++                                       L"USB\\VID_1050&PID_0407&MI_02\\fido",
++                                       L"USB\\VID_0101&PID_0102\\serial",
++                                       L"USB\\VID_3303&PID_0404\\keyboard",
++                                       L"USB\\VID_0505&PID_0606\\wrongclass",
++                                       L"USB\\VID_0707&PID_0808\\wrongservice",
++                                       L"USB\\VID_0909&PID_0A0A\\storage",
++                                       L"HID\\otp",
++                                       L"HID\\fido",
++                                       L"HID\\keyboard"};
++std::wstring deviceList() {
++    std::wstring r;
++    for (int i = 0; i < 9; i++)
++        r += ids[i] + L'\0';
++    return r;
++}
++auto size(ULONG *n, const wchar_t *, ULONG) {
++    *n = static_cast<ULONG>(deviceList().size() + 1);
++    return CR_SUCCESS;
++}
++auto list(const wchar_t *, wchar_t *p, ULONG n, ULONG) {
++    memcpy(p, deviceList().c_str(), n * 2);
++    return CR_SUCCESS;
++}
++auto locate(DEVINST *n, wchar_t *s, ULONG) {
++    *n = static_cast<ULONG>(std::ranges::find(ids, s) - ids.begin());
++    return CR_SUCCESS;
++}
++auto id(DEVINST n, wchar_t *s, ULONG c, ULONG) {
++    wcscpy_s(s, c, ids[n].c_str());
++    return CR_SUCCESS;
++}
++auto parent(DEVINST *p, DEVINST n, ULONG) {
++    assert(n == 2 || n == 3);
++    *p = 1;
++    return CR_SUCCESS;
++}
++auto child(DEVINST *p, DEVINST n, ULONG) {
++    *p = n == 2 ? 9 : n == 3 ? 10 : 11;
++    return CR_SUCCESS;
++}
++auto sibling(DEVINST *, DEVINST, ULONG) {
++    return CR_NO_SUCH_DEVNODE;
++}
++auto prop(DEVINST n, const DEVPROPKEY *key, DEVPROPTYPE *t, BYTE *p, ULONG *c, ULONG) {
++    std::wstring v;
++    *t = DEVPROP_TYPE_STRING;
++    if (*key == DEVPKEY_Device_Service)
++        v = (n == 2 || n == 3 || n == 5) ? L"HidUsb" : (n == 4 || n == 6) ? L"usbser" : L"other";
++    if (*key == DEVPKEY_Device_HardwareIds) {
++        *t = DEVPROP_TYPE_STRING_LIST;
++        v = n == 10 ? L"HID\\test\0HID_DEVICE_UP:F1D0_U:0001\0"s : L"HID_DEVICE_UP:0001_U:0006\0"s;
++    }
++    if (*key == DEVPKEY_Device_CompatibleIds) {
++        *t = DEVPROP_TYPE_STRING_LIST;
++        v = n == 6 ? L"USB\\Class_01&SubClass_02\0"s : L"USB\\Class_02&SubClass_02\0"s;
++    }
++    if (v.empty())
++        return CR_NO_SUCH_VALUE;
++    *c = static_cast<ULONG>((v.size() + 1) * 2);
++    if (!p)
++        return CR_BUFFER_SMALL;
++    memcpy(p, v.c_str(), *c);
++    return CR_SUCCESS;
++}
++auto ifsize(ULONG *n, GUID *, wchar_t *, ULONG) {
++    *n = 20;
++    return CR_SUCCESS;
++}
++auto iflist(GUID *g, wchar_t *s, wchar_t *p, ULONG n, ULONG) {
++    if (*g == GUID_DEVINTERFACE_COMPORT) {
++        assert(ids[4] == s);
++        wcscpy_s(p, n, L"test-com");
++    } else {
++        assert(ids[10] == s);
++        wcscpy_s(p, n, L"test-fido");
++    }
++    return CR_SUCCESS;
++}
++bool wrong = false;
++HANDLE open(const wchar_t *p, DWORD access, DWORD, void *, DWORD, DWORD, HANDLE) {
++    assert(!access && std::wstring(p) == L"test-fido");
++    return CreateEventW(nullptr, FALSE, FALSE, nullptr);
++}
++BOOLEAN get(HANDLE, PHIDP_PREPARSED_DATA *) {
++    return TRUE;
++}
++BOOLEAN drop(PHIDP_PREPARSED_DATA) {
++    return TRUE;
++}
++auto caps(PHIDP_PREPARSED_DATA, HIDP_CAPS *p) {
++    p->UsagePage = 0xf1d0;
++    p->Usage = 1;
++    p->InputReportByteLength = 65;
++    p->OutputReportByteLength = wrong ? 32 : 65;
++    return HIDP_STATUS_SUCCESS;
++}
++} // namespace fake
++#define CM_Get_Device_ID_List_SizeW fake::size
++#define CM_Get_Device_ID_ListW fake::list
++#define CM_Locate_DevNodeW fake::locate
++#define CM_Get_Device_IDW fake::id
++#define CM_Get_Parent fake::parent
++#define CM_Get_Child fake::child
++#define CM_Get_Sibling fake::sibling
++#define CM_Get_DevNode_PropertyW fake::prop
++#define CM_Get_Device_Interface_List_SizeW fake::ifsize
++#define CM_Get_Device_Interface_ListW fake::iflist
++#define CreateFileW fake::open
++#define HidD_GetPreparsedData fake::get
++#define HidD_FreePreparsedData fake::drop
++#define HidP_GetCaps fake::caps
++#include "../Inventory.cpp"
++using namespace WN::Usb;
++int main() {
++    for (bool wrong : {false, true}) {
++        fake::wrong = wrong;
++        auto rows = Enumerate();
++        assert(rows.size() == 7);
++        int serial = 0, fido = 0;
++        for (auto &d : rows) {
++            assert(!d.name.contains(L"\\"));
++            if (d.kind == Kind::Serial) {
++                ++serial;
++                assert(d.path == L"test-com");
++            } else if (d.kind == Kind::Fido) {
++                ++fido;
++                assert(d.path == L"test-fido");
++            } else
++                assert(d.kind == Kind::Blocked && d.path.empty());
++        }
++        assert(serial == 1 && fido == !wrong);
++    }
++    std::puts("PASS fake PnP: composite FIDO vs OTP, reject malformed caps, USB CDC vs wrong class/service, keyboard, "
++              "storage, hub, hidden serial suffix");
++}

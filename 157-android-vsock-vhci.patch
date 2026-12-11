@@ -1,0 +1,815 @@
+diff --git a/android/device/wsa/wsa_x86_64/sepolicy/system_ext/private/file_contexts b/android/device/wsa/wsa_x86_64/sepolicy/system_ext/private/file_contexts
+index 64d23b6..2fb8d38 100644
+--- a/android/device/wsa/wsa_x86_64/sepolicy/system_ext/private/file_contexts
++++ b/android/device/wsa/wsa_x86_64/sepolicy/system_ext/private/file_contexts
+@@ -18,3 +18,5 @@
+ /dev/socket/wsa_smbd    u:object_r:wsa_smbd_socket:s0
+ /system_ext/bin/wsa-folders    u:object_r:wsa_folders_exec:s0
+ /system_ext/bin/wsa-proxy      u:object_r:wsa_proxy_exec:s0
++/system_ext/bin/wsa-usb    u:object_r:wsa_usb_exec:s0
++/(system_ext|system/system_ext)/etc/usbip/.*\.ko    u:object_r:wsa_usb_module_file:s0
+diff --git a/android/device/wsa/wsa_x86_64/sepolicy/system_ext/private/genfs_contexts b/android/device/wsa/wsa_x86_64/sepolicy/system_ext/private/genfs_contexts
+new file mode 100644
+index 0000000..43b43f4
+--- /dev/null
++++ b/android/device/wsa/wsa_x86_64/sepolicy/system_ext/private/genfs_contexts
+@@ -0,0 +1,3 @@
++# The importer never writes detach: VHCI removes the device on stream shutdown.
++genfscon sysfs /devices/platform/vhci_hcd.0/attach u:object_r:sysfs_wsa_usb_attach:s0
++genfscon sysfs /devices/platform/vhci_hcd.0/status u:object_r:sysfs_wsa_usb_status:s0
+diff --git a/android/device/wsa/wsa_x86_64/sepolicy/system_ext/private/wsa_usb.te b/android/device/wsa/wsa_x86_64/sepolicy/system_ext/private/wsa_usb.te
+new file mode 100644
+index 0000000..16c2643
+--- /dev/null
++++ b/android/device/wsa/wsa_x86_64/sepolicy/system_ext/private/wsa_usb.te
+@@ -0,0 +1,16 @@
++# One host-only stream handed to VHCI. No module loading or access to USB devices.
++type wsa_usb, domain, coredomain;
++type wsa_usb_exec, system_file_type, exec_type, file_type;
++init_daemon_domain(wsa_usb)
++
++type sysfs_wsa_usb_attach, fs_type, sysfs_type;
++type sysfs_wsa_usb_status, fs_type, sysfs_type;
++allow init sysfs_wsa_usb_attach:file setattr;
++allow wsa_usb sysfs:dir search;
++allow wsa_usb sysfs_wsa_usb_status:file { open read getattr };
++allow wsa_usb sysfs_wsa_usb_attach:file { open write };
++allow wsa_usb self:vsock_socket { create bind listen accept read write getattr };
++
++# vhci_rx and vhci_tx use the stream after the importer has closed its own descriptor.
++allow kernel wsa_usb:fd use;
++allow kernel wsa_usb:vsock_socket { read write shutdown };
+diff --git a/android/device/wsa/wsa_x86_64/sepolicy/system_ext/private/wsa_usb_modules.te b/android/device/wsa/wsa_x86_64/sepolicy/system_ext/private/wsa_usb_modules.te
+new file mode 100644
+index 0000000..6e8237e
+--- /dev/null
++++ b/android/device/wsa/wsa_x86_64/sepolicy/system_ext/private/wsa_usb_modules.te
+@@ -0,0 +1,5 @@
++# Only init's existing modprobe domain loads the two read-only system_ext modules.
++# The vsock importer does not receive sys_module or module_load.
++type wsa_usb_module_file, file_type, system_file_type;
++allow modprobe wsa_usb_module_file:file r_file_perms;
++allow modprobe wsa_usb_module_file:system module_load;
+diff --git a/android/device/wsa/wsa_x86_64/usb/Android.bp b/android/device/wsa/wsa_x86_64/usb/Android.bp
+new file mode 100644
+index 0000000..a86ddc3
+--- /dev/null
++++ b/android/device/wsa/wsa_x86_64/usb/Android.bp
+@@ -0,0 +1,20 @@
++// SPDX-License-Identifier: Apache-2.0
++package {
++    default_applicable_licenses: ["Android-Apache-2.0"],
++}
++
++cc_binary {
++    name: "wsa-usb",
++    system_ext_specific: true,
++    init_rc: ["wsa-usb.rc"],
++    srcs: ["usb.cpp", "session.cpp"],
++    shared_libs: ["liblog"],
++    cflags: ["-Wall", "-Wextra", "-Werror"],
++}
++
++cc_test_host {
++    name: "wsa-usb-session-test",
++    srcs: ["session_test.cpp", "session.cpp"],
++    gtest: false,
++    cflags: ["-Wall", "-Wextra", "-Werror"],
++}
+diff --git a/android/device/wsa/wsa_x86_64/usb/README.md b/android/device/wsa/wsa_x86_64/usb/README.md
+new file mode 100644
+index 0000000..875a834
+--- /dev/null
++++ b/android/device/wsa/wsa_x86_64/usb/README.md
+@@ -0,0 +1,37 @@
++# Windows USB import on WSA
++
++Build the [kernel and system_ext together](../../../../tools/kernel/README.md#usbip-and-system_ext).
++The service starts with Android, but no device is attached until the Windows background host
++opens a stream. The WSA vendor already advertises `android.hardware.usb.host`.
++
++## One stream per device
++
++The guest listens on AF_VSOCK port `0x57535542` (WSUB) and accepts only host CID 2.
++CID verifies the host VM boundary, not a Windows process identity. The Windows host must
++check the signed release and authorize the local user before opening the stream.
++
++The host sends exactly 16 bytes within three seconds: ASCII `WSU1`, then three big-endian
++32-bit integers: logical device ID `0x00010001`, Linux USB speed (2 full, 3 high, 5 super),
++and zero. The importer rejects an occupied controller. A one-byte response of 1 rejects
++the request; 0 means **ready for handoff**, not connected. VHCI can send its first USB/IP
++command before the attach write returns. The importer therefore queues 0 first, passes
++the same descriptor to VHCI, and closes its copy. Failure after 0 is EOF, not another reply.
++Only USB/IP URBs follow. Closing the host stream makes VHCI remove the device; no detach
++command, second service or writable detach node is needed.
++
++## Checks
++
++From this directory on Linux, run the session tests without a VM or USB device:
++
++```sh
++c++ -std=c++17 -Wall -Wextra -Werror session.cpp session_test.cpp -o /tmp/wsa-usb-session-test
++/tmp/wsa-usb-session-test
++```
++
++The test uses local sockets and temporary files, not a kernel or Android framework.
++On a signed test pair, check the service domain (`u:r:wsa_usb:s0`), Enforcing mode,
++the labels of `vhci_hcd.0/{status,attach}`, and absence of relevant AVC denials.
++Confirm the importer lacks module-loading capability. With a FIDO key and a serial adapter
++in turn, verify Android enumeration, app permission and actual I/O. Close and reopen the
++manager before manual disconnect. Separately unplug the device and stop the VM during
++pending I/O; verify Windows regains access and the next session can attach.
+diff --git a/android/device/wsa/wsa_x86_64/usb/session.cpp b/android/device/wsa/wsa_x86_64/usb/session.cpp
+new file mode 100644
+index 0000000..5369a23
+--- /dev/null
++++ b/android/device/wsa/wsa_x86_64/usb/session.cpp
+@@ -0,0 +1,82 @@
++// SPDX-License-Identifier: Apache-2.0
++#include "session.h"
++
++#include <arpa/inet.h>
++#include <fcntl.h>
++#include <poll.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++#include <sys/socket.h>
++#include <time.h>
++#include <unistd.h>
++
++namespace wsa::usb {
++namespace {
++
++constexpr unsigned kDevice = 0x00010001;  // One logical device, not the Windows bus address.
++
++int64_t Millis() {
++  timespec now{};
++  clock_gettime(CLOCK_MONOTONIC, &now);
++  return int64_t{now.tv_sec} * 1000 + now.tv_nsec / 1000000;
++}
++
++// WSU1, device ID, Linux USB speed and a reserved zero, all network byte order.
++// Bound the whole preface, not each read. Leave the socket blocking for VHCI.
++unsigned ReadRequest(int stream) {
++  uint32_t words[4]{};
++  const int64_t deadline = Millis() + 3000;
++  size_t received = 0;
++  while (received < sizeof words) {
++    pollfd pfd{stream, POLLIN, 0};
++    const int64_t left = deadline - Millis();
++    if (left <= 0 || poll(&pfd, 1, static_cast<int>(left)) != 1) return 0;
++    const ssize_t n = recv(stream, reinterpret_cast<char*>(words) + received, sizeof words - received, MSG_DONTWAIT);
++    if (n <= 0) return 0;
++    received += n;
++  }
++  if (memcmp(words, "WSU1", 4) || ntohl(words[1]) != kDevice || words[3] != 0) return 0;
++  const unsigned speed = ntohl(words[2]);
++  return speed == 2 || speed == 3 || speed == 5 ? speed : 0;
++}
++
++// The paired kernel has one controller with eight ports on each root hub.
++// Refuse a second device even while the first one is still enumerating or disconnecting.
++int FreePort(const char* path, unsigned speed) {
++  FILE* f = fopen(path, "re");
++  if (!f) return -1;
++  char row[128];
++  bool idle = fgets(row, sizeof row, f) && !strncmp(row, "hub port sta ", 13);
++  for (unsigned i = 0; idle && i < 16; ++i) {
++    char hub[3];
++    unsigned port, state;
++    idle = fgets(row, sizeof row, f) && strchr(row, '\n') &&
++           sscanf(row, "%2s %4u %3u", hub, &port, &state) == 3 &&
++           !strcmp(hub, i < 8 ? "hs" : "ss") && port == i && state == 4;  // VDEV_ST_NULL
++  }
++  idle = idle && fgetc(f) == EOF && !ferror(f);
++  fclose(f);
++  if (!idle) return -1;
++  return speed == 5 ? 8 : 0;
++}
++
++}  // namespace
++
++bool Import(int stream, const char* statusPath, const char* attachPath) {
++  const unsigned speed = ReadRequest(stream);
++  const int port = speed ? FreePort(statusPath, speed) : -1;
++  const int ctl = port >= 0 ? open(attachPath, O_WRONLY | O_CLOEXEC | O_NOFOLLOW) : -1;
++  // Queue readiness BEFORE attach: the first kernel URB may be sent inside write().
++  // Once ready, the stream is USB/IP only. A failed attach is signalled by EOF.
++  const uint8_t reply = ctl < 0 ? 1 : 0;
++  const bool sent = send(stream, &reply, 1, MSG_NOSIGNAL | MSG_DONTWAIT) == 1;
++  if (ctl < 0) return false;
++  char line[64];
++  const int len = snprintf(line, sizeof line, "%d %d %u %u\n", port, stream, kDevice, speed);
++  const bool attached = sent && len > 0 && len < static_cast<int>(sizeof line) && write(ctl, line, len) == len;
++  close(ctl);
++  return attached;
++}
++
++}  // namespace wsa::usb
+diff --git a/android/device/wsa/wsa_x86_64/usb/session.h b/android/device/wsa/wsa_x86_64/usb/session.h
+new file mode 100644
+index 0000000..88fe879
+--- /dev/null
++++ b/android/device/wsa/wsa_x86_64/usb/session.h
+@@ -0,0 +1,12 @@
++// SPDX-License-Identifier: Apache-2.0
++#pragma once
++
++namespace wsa::usb {
++
++inline constexpr unsigned kPort = 0x57535542;  // "WSUB"
++
++// Returns true only after VHCI has acquired its own reference to the stream.
++// The caller closes its descriptor in either case.
++bool Import(int stream, const char* statusPath, const char* attachPath);
++
++}  // namespace wsa::usb
+diff --git a/android/device/wsa/wsa_x86_64/usb/session_test.cpp b/android/device/wsa/wsa_x86_64/usb/session_test.cpp
+new file mode 100644
+index 0000000..ffd5c6f
+--- /dev/null
++++ b/android/device/wsa/wsa_x86_64/usb/session_test.cpp
+@@ -0,0 +1,73 @@
++// SPDX-License-Identifier: Apache-2.0
++// Standalone host test; no device nodes, vsock, elevated rights or running Android required.
++#include "session.h"
++
++#include <arpa/inet.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/socket.h>
++#include <unistd.h>
++
++namespace {
++
++#define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "Failed at line %d: %s\n", __LINE__, #expr); exit(1); } } while (0)
++
++void Check(unsigned speed, int expectedPort, int busy = -1, int count = 16,
++           unsigned device = 65537, unsigned reserved = 0, size_t bytes = 16,
++           const char* magic = "WSU1", bool failedWrite = false) {
++  char status[] = "/tmp/wsa-status-XXXXXX", attach[] = "/tmp/wsa-attach-XXXXXX";
++  FILE* f = fdopen(mkstemp(status), "w");
++  CHECK(f);
++  fprintf(f, "hub port sta spd dev      sockfd local_busid\n");
++  for (int i = 0; i < count; ++i)
++    fprintf(f, "%s  %04d %03d 000 00000000 000000 0-0\n", i < 8 ? "hs" : "ss", i, i == busy ? 5 : 4);
++  CHECK(!fclose(f));
++  int control = mkstemp(attach);
++  CHECK(control >= 0);
++  int pair[2];
++  CHECK(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
++  uint32_t request[4] = {0, htonl(device), htonl(speed), htonl(reserved)};
++  memcpy(request, magic, 4);
++  CHECK(write(pair[0], request, bytes) == static_cast<ssize_t>(bytes));
++  if (bytes == sizeof request) CHECK(write(pair[0], "data", 4) == 4);
++  CHECK(!shutdown(pair[0], SHUT_WR));
++  CHECK(wsa::usb::Import(pair[1], status, failedWrite ? "/dev/full" : attach) == (expectedPort >= 0 && !failedWrite));
++  uint8_t reply;
++  CHECK(read(pair[0], &reply, 1) == 1 && reply == (expectedPort >= 0 ? 0 : 1));
++  if (bytes == sizeof request) {
++    char untouched[4];
++    CHECK(read(pair[1], untouched, 4) == 4 && !memcmp(untouched, "data", 4));
++  }
++  close(pair[1]);
++  CHECK(read(pair[0], &reply, 1) == 0);
++  close(pair[0]);
++  char cmd[64]{}, expected[64]{};
++  if (expectedPort >= 0 && !failedWrite)
++    snprintf(expected, sizeof expected, "%d %d 65537 %u\n", expectedPort, pair[1], speed);
++  CHECK(read(control, cmd, sizeof cmd) == static_cast<ssize_t>(strlen(expected)) && !strcmp(cmd, expected));
++  close(control);
++  unlink(attach);
++  unlink(status);
++}
++
++}  // namespace
++
++int main() {
++  Check(2, 0);
++  Check(3, 0);
++  Check(5, 8);
++  for (unsigned speed = 0; speed <= 7; ++speed)
++    if (speed != 2 && speed != 3 && speed != 5) Check(speed, -1);
++  Check(2, -1, 15);
++  Check(5, -1, 0);
++  Check(2, -1, -1, 15);
++  Check(2, -1, -1, 17);
++  Check(2, -1, -1, 16, 1);
++  Check(2, -1, -1, 16, 65537, 1);
++  Check(2, -1, -1, 16, 65537, 0, 16, "WSU2");
++  for (size_t n = 0; n < 16; ++n) Check(2, -1, -1, 16, 65537, 0, n);
++  Check(3, 0, -1, 16, 65537, 0, 16, "WSU1", true);
++  puts("WSUB import tests passed");
++}
+diff --git a/android/device/wsa/wsa_x86_64/usb/usb.cpp b/android/device/wsa/wsa_x86_64/usb/usb.cpp
+new file mode 100644
+index 0000000..01ab432
+--- /dev/null
++++ b/android/device/wsa/wsa_x86_64/usb/usb.cpp
+@@ -0,0 +1,41 @@
++// SPDX-License-Identifier: Apache-2.0
++#define LOG_TAG "wsa-usb"
++#include "session.h"
++
++#include <errno.h>
++#include <sys/socket.h>
++#include <linux/vm_sockets.h>
++#include <android/log.h>
++#include <string.h>
++#include <unistd.h>
++
++int main() {
++  const int listener = socket(AF_VSOCK, SOCK_STREAM | SOCK_CLOEXEC, 0);
++  sockaddr_vm addr{};
++  addr.svm_family = AF_VSOCK;
++  addr.svm_cid = VMADDR_CID_ANY;
++  addr.svm_port = wsa::usb::kPort;
++  if (listener < 0 || bind(listener, reinterpret_cast<sockaddr*>(&addr), sizeof addr) != 0 ||
++      listen(listener, 1) != 0) {
++    __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "Cannot listen on WSUB: %s", strerror(errno));
++    return 1;
++  }
++  for (;;) {
++    sockaddr_vm peer{};
++    socklen_t size = sizeof peer;
++    const int fd = TEMP_FAILURE_RETRY(accept4(listener, reinterpret_cast<sockaddr*>(&peer), &size, SOCK_CLOEXEC));
++    if (fd < 0) {
++      if (errno == ECONNABORTED) continue;
++      __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "Cannot accept on WSUB: %s", strerror(errno));
++      return 1;
++    }
++    if (size == sizeof peer && peer.svm_family == AF_VSOCK && peer.svm_cid == VMADDR_CID_HOST) {
++      if (!wsa::usb::Import(fd, "/sys/devices/platform/vhci_hcd.0/status",
++                           "/sys/devices/platform/vhci_hcd.0/attach")) {
++        __android_log_print(ANDROID_LOG_WARN, LOG_TAG, "USB import refused or interrupted");
++      }
++    }
++    // Do not shutdown(): the kernel owns the connected socket until the host disconnects.
++    close(fd);
++  }
++}
+diff --git a/android/device/wsa/wsa_x86_64/usb/wsa-usb.rc b/android/device/wsa/wsa_x86_64/usb/wsa-usb.rc
+new file mode 100644
+index 0000000..66ea418
+--- /dev/null
++++ b/android/device/wsa/wsa_x86_64/usb/wsa-usb.rc
+@@ -0,0 +1,13 @@
++# The modules are built with the kernel and come from the same signed system_ext as this service.
++# Load them synchronously, outside the importer domain. Only attach needs a change of ownership.
++on post-fs
++    exec u:r:modprobe:s0 root root -- /system/bin/insmod /system_ext/etc/usbip/usbip-core.ko
++    exec u:r:modprobe:s0 root root -- /system/bin/insmod /system_ext/etc/usbip/vhci-hcd.ko
++    chown system system /sys/devices/platform/vhci_hcd.0/attach
++    chmod 0200 /sys/devices/platform/vhci_hcd.0/attach
++
++service wsa-usb /system_ext/bin/wsa-usb
++    class main
++    user system
++    group system
++    capabilities
+diff --git a/android/device/wsa/wsa_x86_64/usbip-modules/Android.bp.in b/android/device/wsa/wsa_x86_64/usbip-modules/Android.bp.in
+new file mode 100644
+index 0000000..b5ae96e
+--- /dev/null
++++ b/android/device/wsa/wsa_x86_64/usbip-modules/Android.bp.in
+@@ -0,0 +1,16 @@
++// Kbuild output staged by tools/build.sh. Do not strip or relink the modules.
++prebuilt_etc {
++    name: "wsa-usbip-core",
++    src: "usbip-core.ko",
++    filename_from_src: true,
++    sub_dir: "usbip",
++    system_ext_specific: true,
++}
++
++prebuilt_etc {
++    name: "wsa-vhci-hcd",
++    src: "vhci-hcd.ko",
++    filename_from_src: true,
++    sub_dir: "usbip",
++    system_ext_specific: true,
++}
+diff --git a/android/device/wsa/wsa_x86_64/wsa_common.mk b/android/device/wsa/wsa_x86_64/wsa_common.mk
+index 33bba89..edb16d1 100644
+--- a/android/device/wsa/wsa_x86_64/wsa_common.mk
++++ b/android/device/wsa/wsa_x86_64/wsa_common.mk
+@@ -130,6 +130,14 @@ PRODUCT_PACKAGES_DEBUG += \
+     wsa-kernelsu \
+     wsa-kernelsu-module
+ 
++# The importer and its init actions are installed only with the release's paired modules.
++ifneq ($(wildcard device/wsa/wsa_x86_64/usbip-modules/usbip-core.ko),)
++PRODUCT_PACKAGES += \
++    wsa-usbip-core \
++    wsa-vhci-hcd \
++    wsa-usb
++endif
++
+ # The keymapper's touchscreen: WSA-Next on Windows turns keys and the mouse into fingers for
+ # games and sends them over vsock (only from the Windows host); wsa-touch plays them through a
+ # uinput multi-touch device, so games see a real touchscreen (device/wsa/wsa_x86_64/touch).
+diff --git a/android/tools/build.sh b/android/tools/build.sh
+index c321ff3..4dc3cab 100644
+--- a/android/tools/build.sh
++++ b/android/tools/build.sh
+@@ -12,7 +12,7 @@
+ #   BUILD_NUMBER    build number in the fingerprint (default: the build's date and time, UTC)
+ #   KERNELSU_KO     kernelsu.ko built with the release's kernel (tools/kernel/build-kernel.sh), for
+ #                   KernelSU-Next mode; required, since a module from another kernel build would
+-#                   not load
++#                   not load. Keep it in wsa-next/ beside kernel, SHA256SUMS and both USB modules.
+ set -euo pipefail
+ 
+ # A new fingerprint for every build. Android treats an installation over a different fingerprint
+@@ -38,6 +38,21 @@ rsync -a --delete "$REPO/device/wsa/" "$AOSP/device/wsa/"
+ [[ -f ${KERNELSU_KO:-} ]] || { log "KERNELSU_KO: kernelsu.ko of the release's kernel build is required"; exit 2; }
+ cp "$KERNELSU_KO" "$AOSP/device/wsa/wsa_x86_64/kernelsu/kernelsu.ko"
+ log "kernelsu.ko: $(strings "$KERNELSU_KO" | sed -n 's/^vermagic=//p')"
++# Older, standalone kernelsu.ko inputs still build without USB. Never take just one USB
++# module or combine a module from one build with a different kernel from the same release.
++PAIR=$(dirname "$(realpath "$KERNELSU_KO")")
++USB_PAIR=
++if [[ -e $PAIR/usbip-core.ko || -e $PAIR/vhci-hcd.ko ]] ||
++   grep -Eq '  (usbip-core|vhci-hcd)\.ko$' "$PAIR/SHA256SUMS" 2>/dev/null; then
++    [[ $KERNELSU_KO -ef $PAIR/kernelsu.ko ]] || { log "wrong KernelSU module for USB pair"; exit 2; }
++    (cd "$PAIR" && sha256sum kernel kernelsu.ko usbip-core.ko vhci-hcd.ko | cmp - SHA256SUMS) ||
++        { log "incomplete or mixed kernel and USB/IP modules"; exit 2; }
++    # Soong checks prebuilt sources even when their package is not selected.
++    usb_dir=$AOSP/device/wsa/wsa_x86_64/usbip-modules
++    cp "$PAIR"/{usbip-core,vhci-hcd}.ko "$usb_dir/"
++    cp "$usb_dir/Android.bp.in" "$usb_dir/Android.bp"
++    USB_PAIR=$PAIR
++fi
+ if [[ -n $VENDOR_WSA ]]; then
+     mkdir -p "$AOSP/vendor/wsa"
+     rsync -a --delete "$VENDOR_WSA/" "$AOSP/vendor/wsa/"
+@@ -158,6 +173,22 @@ for img in system system_ext product; do
+     # starts in the "zero" state and each write appends another one), and with
+     # block_state_zero=off Windows refuses to attach it. Hyper-V reads both subformats alike;
+     # WSA's own user data disk is dynamic too.
++    if [[ $img == system_ext && -n $USB_PAIR ]]; then
++        for ko in usbip-core vhci-hcd; do
++            cmp "$USB_PAIR/$ko.ko" "$OUT/system_ext/etc/usbip/$ko.ko"
++        done
++    fi
+     qemu-img convert -f raw -O vhdx -o subformat=dynamic "$OUT/$img.img" "$OUT/$img.vhdx"
++    if [[ $img == system_ext ]]; then
++        if [[ -n $USB_PAIR ]]; then
++            # package-release.sh checks both sides before producing the catalog inputs.
++            {
++                (cd "$OUT" && sha256sum system_ext.vhdx)
++                head -1 "$USB_PAIR/SHA256SUMS"
++            } > "$OUT/system_ext.vhdx.pair"
++        else
++            rm -f "$OUT/system_ext.vhdx.pair"
++        fi
++    fi
+     log "$img.vhdx $(du -h --apparent-size "$OUT/$img.vhdx" | cut -f1) (from $(du -h --apparent-size "$OUT/$img.img" | cut -f1) raw)"
+ done
+diff --git a/android/tools/kernel/README.md b/android/tools/kernel/README.md
+index 53e7c73..159ec20 100644
+--- a/android/tools/kernel/README.md
++++ b/android/tools/kernel/README.md
+@@ -26,8 +26,8 @@ package) is GPL-2.0 and is built from these sources:
+   them into the tree, the second adapts them to 6.18.
+ * **`kernelsu/`**: the KernelSU-Next release whose module goes with the kernel, and our two
+   patches to it (see `kernelsu/README.md`).
+-* **`build-kernel.sh`** builds the kernel and the module as one pair: the module is linked against
+-  that very kernel build (modversions), so the two always come from one run.
++* **`build-kernel.sh`** builds the kernel, KernelSU-Next and the two USB/IP import modules together.
++  The in-tree build produces the symbol versions used for the external module, too.
+ 
+ Built with clang 21.1.8 (`LLVM=1`, no LTO):
+ 
+@@ -51,7 +51,28 @@ cd ..
+ <wsa-next>/android/tools/kernel/build-kernel.sh arm64 WSL2-Linux-Kernel KernelSU-Next out-arm64
+ ```
+ 
+-Without the module, the kernel alone is the same as before:
++### USB/IP and system_ext
++
++Keep the output directory together. Set `KERNELSU_KO=/absolute/path/to/out/wsa-next/kernelsu.ko`
++for `android/tools/build.sh`. It verifies all four files against the same `SHA256SUMS` and stages
++`usbip-core.ko` and `vhci-hcd.ko` unmodified under `/system_ext/etc/usbip/`. A standalone legacy
++`kernelsu.ko` without the USB build outputs still builds an image without the USB service.
++Pass the same build's `--kernel out/wsa-next/kernel` to `package-release.sh` and keep
++`system_ext.vhdx.pair` beside the disk until packaging. The pair record catches mismatched
++inputs before signing; the signed catalog, not this build record, authenticates the release.
++
++At post-fs, init runs insmod in Android's existing modprobe domain, core first. The importer
++has no module-loading authority. The pinned kernel's `vhci_sysfs.c` accepts an established
++`SOCK_STREAM` descriptor without an address-family restriction. The importer hands VHCI the
++connected vsock stream directly. The guest includes no USB/IP export or gadget module.
++
++For a diskless x64 smoke test, run `bash android/tools/kernel/test-usbip.sh out/wsa-next` from
++the repository root (Linux, static g++, cpio, qemu-system-x86_64). It boots the new kernel,
++loads both modules, calls the production import routine with an AF_VSOCK local stream, enumerates
++a synthetic USB device and checks removal on EOF. Expect `WSA_VSOCK_VHCI_OK`. This tests the
++kernel handoff in isolation; Hyper-V, Android policy and physical devices need separate tests.
++
++For a kernel-only build without any of the modules:
+ 
+ ```
+ mkdir -p out && cp <wsa-next>/android/tools/kernel/config-6.18-x86_64 out/.config
+diff --git a/android/tools/kernel/build-kernel.sh b/android/tools/kernel/build-kernel.sh
+index 6161f43..e3a1396 100644
+--- a/android/tools/kernel/build-kernel.sh
++++ b/android/tools/kernel/build-kernel.sh
+@@ -1,8 +1,8 @@
+ #!/usr/bin/env bash
+ # WSA-Next © 2026 Marek Wesołowski - wesmar
+ #
+-# Builds WSA-Next's kernel and its optional KernelSU-Next module (kernelsu.ko) as one pair. The
+-# module is linked against this very build (modversions), so the two always come from one run.
++# Builds WSA-Next's kernel and the modules it ships, including USB/IP and optional KernelSU-Next.
++# All are linked against this very build (modversions).
+ #
+ #   build-kernel.sh x64|arm64 <kernel tree> <kernelsu-next tree> <build folder>
+ #
+@@ -10,7 +10,7 @@
+ #   kernelsu-next tree  KernelSU-Next at the tag in kernelsu/README.md, kernelsu/*.patch applied
+ #   build folder        the kernel's O= folder (kept between runs, so a rebuild is incremental)
+ #
+-# The pair lands in <build folder>/wsa-next: kernel (bzImage or Image), kernelsu.ko, SHA256SUMS and
++# The pair lands in <build folder>/wsa-next: kernel, kernelsu.ko, usbip-core.ko, vhci-hcd.ko, SHA256SUMS,
+ # kernelsu.txt ("<KernelSU-Next tag> <version>", e.g. "v3.4.2 33355").
+ # Clang: $LLVM if set, else the newest /usr/lib/llvm-*/bin that has clang and ld.lld, else PATH.
+ set -euo pipefail
+@@ -41,8 +41,11 @@ make=(make -C "$kernel" O="$out" ARCH="$arch" LLVM="$LLVM" -j"$(nproc)")
+ mkdir -p "$out"
+ cmp -s "$here/config-6.18-$arch" "$out/.config" 2>/dev/null || cp "$here/config-6.18-$arch" "$out/.config"
+ "${make[@]}" olddefconfig
+-"${make[@]}" "$goal" modules_prepare
+-cp "$out/vmlinux.symvers" "$out/Module.symvers"
++for flag in USBIP_CORE=m USBIP_VHCI_HCD=m USBIP_VHCI_NR_HCS=1 USBIP_VHCI_HC_PORTS=8 HYPERV_VSOCKETS=y; do
++    grep -qx "CONFIG_$flag" "$out/.config" || { echo "missing CONFIG_$flag" >&2; exit 1; }
++done
++# In-tree modpost writes Module.symvers for the external KernelSU-Next build too.
++"${make[@]}" "$goal" modules
+ 
+ # KernelSU-Next's Kbuild numbers the module by counting the commits of its git tree, which our
+ # patches on top would change: the number is the upstream tag's, the one its ksud expects.
+@@ -51,18 +54,21 @@ count=$(git -C "$ksu" rev-list --count "$tag")
+ "${make[@]}" M="$ksu/kernel" MO="$out/kernelsu" CONFIG_KSU=m \
+     GIT_ROOT= KSU_GIT_VERSION_VALID=1 KSU_GIT_VERSION="$count" KSU_GIT_TAG="$tag" "${extra[@]}" modules
+ 
+-# The module must name this kernel's release, or the kernel refuses it.
++# All three modules must name this kernel release.
+ release=$(cat "$out/include/config/kernel.release")
+-vermagic=$(strings "$out/kernelsu/kernelsu.ko" | sed -n 's/^vermagic=//p')
+-[[ $vermagic == "$release "* ]] || { echo "kernelsu.ko is for '$vermagic', the kernel is $release" >&2; exit 1; }
++modules=("$out/kernelsu/kernelsu.ko" "$out/drivers/usb/usbip/"{usbip-core,vhci-hcd}.ko)
++for module in "${modules[@]}"; do
++    vermagic=$(strings "$module" | sed -n 's/^vermagic=//p')
++    [[ $vermagic == "$release "* ]] || { echo "$module is for '$vermagic', the kernel is $release" >&2; exit 1; }
++done
+ 
+ pair=$out/wsa-next
+ mkdir -p "$pair"
+ cp "$out/$image" "$pair/kernel"
+-cp "$out/kernelsu/kernelsu.ko" "$pair/kernelsu.ko"
++cp "${modules[@]}" "$pair/"
+ # The KernelSU-Next release the module is from: its manager and ksud must be the same one
+ # (package-release.sh --kernelsu).
+ echo "$tag $((30000 + count))" > "$pair/kernelsu.txt"
+-(cd "$pair" && sha256sum kernel kernelsu.ko > SHA256SUMS)
++(cd "$pair" && sha256sum kernel kernelsu.ko usbip-core.ko vhci-hcd.ko > SHA256SUMS)
+ echo "kernel $release, KernelSU-Next $(cat "$pair/kernelsu.txt"):"
+ cat "$pair/SHA256SUMS"
+diff --git a/android/tools/kernel/config-6.18-arm64 b/android/tools/kernel/config-6.18-arm64
+index f69ccb0..1205a66 100644
+--- a/android/tools/kernel/config-6.18-arm64
++++ b/android/tools/kernel/config-6.18-arm64
+@@ -4052,7 +4052,13 @@ CONFIG_USB_DEFAULT_AUTHORIZATION_MODE=1
+ #
+ # CONFIG_USB_MDC800 is not set
+ # CONFIG_USB_MICROTEK is not set
+-# CONFIG_USBIP_CORE is not set
++CONFIG_USBIP_CORE=m
++CONFIG_USBIP_VHCI_HCD=m
++CONFIG_USBIP_VHCI_HC_PORTS=8
++CONFIG_USBIP_VHCI_NR_HCS=1
++# CONFIG_USBIP_HOST is not set
++# CONFIG_USBIP_VUDC is not set
++# CONFIG_USBIP_DEBUG is not set
+ 
+ #
+ # USB dual-mode controller drivers
+diff --git a/android/tools/kernel/config-6.18-x86_64 b/android/tools/kernel/config-6.18-x86_64
+index 4ff5e32..08bcb06 100644
+--- a/android/tools/kernel/config-6.18-x86_64
++++ b/android/tools/kernel/config-6.18-x86_64
+@@ -3973,7 +3973,13 @@ CONFIG_USB_DEFAULT_AUTHORIZATION_MODE=1
+ #
+ # CONFIG_USB_MDC800 is not set
+ # CONFIG_USB_MICROTEK is not set
+-# CONFIG_USBIP_CORE is not set
++CONFIG_USBIP_CORE=m
++CONFIG_USBIP_VHCI_HCD=m
++CONFIG_USBIP_VHCI_HC_PORTS=8
++CONFIG_USBIP_VHCI_NR_HCS=1
++# CONFIG_USBIP_HOST is not set
++# CONFIG_USBIP_VUDC is not set
++# CONFIG_USBIP_DEBUG is not set
+ 
+ #
+ # USB dual-mode controller drivers
+diff --git a/android/tools/kernel/test-usbip.sh b/android/tools/kernel/test-usbip.sh
+new file mode 100755
+index 0000000..64f2f52
+--- /dev/null
++++ b/android/tools/kernel/test-usbip.sh
+@@ -0,0 +1,18 @@
++#!/usr/bin/env bash
++# SPDX-License-Identifier: Apache-2.0
++# Diskless x86_64 guest. No Windows host, network device or USB hardware.
++set -euo pipefail
++here=$(cd "$(dirname "$0")" && pwd)
++guest=$here/../../device/wsa/wsa_x86_64/usb
++pair=$(realpath "${1:?pass the x64 wsa-next kernel output directory}"); shift
++tmp=$(mktemp -d)
++trap 'rm -rf "$tmp"' EXIT
++mkdir "$tmp/sys"
++g++ -std=c++17 -static -O2 -Wall -Wextra -Werror -I"$guest" \
++    "$here/usbip-test.cpp" "$guest/session.cpp" -o "$tmp/init"
++cp "$pair"/{usbip-core,vhci-hcd}.ko "$tmp/"
++(cd "$tmp" && printf '%s\n' init sys usbip-core.ko vhci-hcd.ko | cpio -o -H newc --owner=0:0) > "$tmp/ramfs"
++timeout 60 qemu-system-x86_64 -accel tcg -cpu max -m 1024 -smp 2 -nodefaults \
++    -display none -serial stdio -no-reboot -nic none -kernel "$pair/kernel" -initrd "$tmp/ramfs" \
++    -append 'console=ttyS0 rdinit=/init panic=1 loglevel=6' "$@" </dev/null | tee "$tmp/log"
++grep -q '^WSA_VSOCK_VHCI_OK' "$tmp/log"
+diff --git a/android/tools/kernel/usbip-test.cpp b/android/tools/kernel/usbip-test.cpp
+new file mode 100644
+index 0000000..6868aa8
+--- /dev/null
++++ b/android/tools/kernel/usbip-test.cpp
+@@ -0,0 +1,113 @@
++// SPDX-License-Identifier: GPL-2.0-only
++// PID 1 of a diskless test VM. Only a synthetic EP0 device and AF_VSOCK CID_LOCAL.
++#include "session.h"
++
++#include <arpa/inet.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <glob.h>
++#include <linux/vm_sockets.h>
++#include <poll.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/mount.h>
++#include <sys/reboot.h>
++#include <sys/socket.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++
++#define CHECK(x) do { if (!(x)) { perror(#x); reboot(RB_POWER_OFF); _exit(1); } } while (0)
++
++static void Load(const char* path) {
++    const int fd = open(path, O_RDONLY);
++    CHECK(fd >= 0);
++    CHECK(syscall(SYS_finit_module, fd, "", 0) == 0);
++    close(fd);
++}
++
++static bool Present(bool requireConfiguration) {
++    glob_t paths{};
++    const int result = glob("/sys/bus/usb/devices/*-*/bConfigurationValue", 0, nullptr, &paths);
++    CHECK(result == 0 || result == GLOB_NOMATCH);
++    bool found = false;
++    if (result == 0) {
++        for (size_t i = 0; i < paths.gl_pathc; ++i) {
++            const int fd = open(paths.gl_pathv[i], O_RDONLY);
++            char c;
++            if (!requireConfiguration || (fd >= 0 && read(fd, &c, 1) == 1 && c == '1')) found = true;
++            if (fd >= 0) close(fd);
++        }
++    }
++    globfree(&paths);
++    return found;
++}
++
++static void Send(int fd, const void* data, size_t size) {
++    CHECK(send(fd, data, size, MSG_NOSIGNAL) == static_cast<ssize_t>(size));
++}
++
++int main() {
++    if (getpid() != 1) return 2;
++    CHECK(mount("sysfs", "/sys", "sysfs", 0, nullptr) == 0);
++    Load("/usbip-core.ko");
++    Load("/vhci-hcd.ko");
++    CHECK(!Present(false));
++    const int server = socket(AF_VSOCK, SOCK_STREAM, 0);
++    sockaddr_vm addr{};
++    addr.svm_family = AF_VSOCK;
++    addr.svm_cid = VMADDR_CID_LOCAL;
++    addr.svm_port = wsa::usb::kPort;
++    CHECK(bind(server, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
++    CHECK(listen(server, 1) == 0);
++    const int host = socket(AF_VSOCK, SOCK_STREAM, 0);
++    CHECK(connect(host, reinterpret_cast<sockaddr*>(&addr), sizeof addr) == 0);
++    const int guest = accept(server, nullptr, nullptr);
++    CHECK(guest >= 0);
++    close(server);
++    const uint32_t request[]{htonl(0x57535531), htonl(65537), htonl(2), 0};
++    Send(host, request, sizeof request);
++    CHECK(wsa::usb::Import(guest, "/sys/devices/platform/vhci_hcd.0/status",
++                          "/sys/devices/platform/vhci_hcd.0/attach"));
++    close(guest);  // VHCI owns the only remaining reference on this side.
++    unsigned char ack = 1;
++    CHECK(recv(host, &ack, 1, 0) == 1 && !ack);
++
++    static constexpr uint8_t device[]{18,1,0,2,0,0,0,64,0x34,0x12,0x78,0x56,0,1,0,0,0,1};
++    static constexpr uint8_t config[]{9,2,18,0,1,1,0,128,25,9,4,0,0,0,255,0,0,0};
++    bool configured = false;
++    for (int i = 0; i < 32 && !configured; ++i) {
++        pollfd wait{host, POLLIN, 0};
++        CHECK(poll(&wait, 1, 3000) == 1);
++        uint8_t urb[48];
++        CHECK(recv(host, urb, sizeof urb, MSG_WAITALL) == sizeof urb);
++        CHECK(urb[3] == 1 && urb[19] == 0);  // CMD_SUBMIT, endpoint zero.
++        const uint8_t* bytes = nullptr;
++        uint32_t status = htonl(-EPIPE);
++        unsigned length = 0;
++        if (urb[40] == 128 && urb[41] == 6 && (urb[43] == 1 || urb[43] == 2)) {
++            bytes = urb[43] == 1 ? device : config;
++            length = urb[46] + 256 * urb[47];
++            if (length > 18) length = 18;
++            status = 0;
++        } else if (!urb[40] && (urb[41] == 5 || urb[41] == 9)) {
++            status = 0;
++            configured = urb[41] == 9 && urb[42] == 1;
++        }
++        memset(urb + 8, 0, sizeof urb - 8);
++        urb[3] = 3;  // RET_SUBMIT; preserve sequence number.
++        memcpy(urb + 20, &status, 4);
++        urb[27] = length;
++        Send(host, urb, sizeof urb);
++        if (length) Send(host, bytes, length);
++    }
++    CHECK(configured);
++    for (int i = 0; i < 100 && !Present(true); ++i) usleep(20000);
++    CHECK(Present(true));
++    close(host);
++    for (int i = 0; i < 100 && Present(false); ++i) usleep(20000);
++    CHECK(!Present(false));
++    dprintf(1, "WSA_VSOCK_VHCI_OK\n");
++    reboot(RB_POWER_OFF);
++    return 0;
++}
+diff --git a/android/tools/kernel/wsa-next-6.18.fragment b/android/tools/kernel/wsa-next-6.18.fragment
+index 19d6efa..d791860 100644
+--- a/android/tools/kernel/wsa-next-6.18.fragment
++++ b/android/tools/kernel/wsa-next-6.18.fragment
+@@ -49,3 +49,12 @@ CONFIG_SMB_SERVER=y
+ # Warnings stay warnings, as in the x64 stock config (Microsoft's ARM64 config turns them into
+ # errors, and the WSL tree has an unused netvsc_wq in drivers/net/hyperv/netvsc.c).
+ # CONFIG_WERROR is not set
++
++# Import only. One VHCI controller; no in-guest exporter or gadget.
++CONFIG_USBIP_CORE=m
++CONFIG_USBIP_VHCI_HCD=m
++CONFIG_USBIP_VHCI_HC_PORTS=8
++CONFIG_USBIP_VHCI_NR_HCS=1
++# CONFIG_USBIP_HOST is not set
++# CONFIG_USBIP_VUDC is not set
++# CONFIG_USBIP_DEBUG is not set
+diff --git a/android/tools/package-release.sh b/android/tools/package-release.sh
+index ebe3372..c31db65 100644
+--- a/android/tools/package-release.sh
++++ b/android/tools/package-release.sh
+@@ -9,7 +9,7 @@
+ #   --images    folder with system.vhdx, system_ext.vhdx and product.vhdx (tools/build.sh output)
+ #   --wsa       unpacked WSA 2407 package (AppxManifest.xml, WsaClient\, vendor.vhdx, Tools\kernel ...)
+ #   --initrd    the initrd to boot with (tools/make_stock_initrd.sh)
+-#   --kernel    optional replacement kernel bzImage (defaults to <wsa>/Tools/kernel)
++#   --kernel    kernel from the same build as system_ext (defaults to <wsa>/Tools/kernel)
+ #   --out       output folder (manifest.json and the .zst files)
+ #   --base-url  prefix for the component URLs in the manifest (default: relative to the manifest)
+ #   --overlay   folder of files that replace files of the same name in the Windows package, such as
+@@ -55,6 +55,11 @@ for v in IMAGES WSA INITRD OUT VERSION; do
+     [[ -n ${!v} ]] || { echo "--${v,,} is required" >&2; exit 2; }
+ done
+ [[ $ARCH == x64 || $ARCH == arm64 ]] || { echo "--arch must be x64 or arm64" >&2; exit 2; }
++# A new USB-capable kernel must not silently fall back to an unrelated system_ext.
++if [[ -n $KERNEL && ! -f $IMAGES/system_ext.vhdx.pair ]] &&
++   grep -Fq '  vhci-hcd.ko' "$(dirname "$KERNEL")/SHA256SUMS" 2>/dev/null; then
++    echo "missing system_ext.vhdx.pair for USB kernel" >&2; exit 2
++fi
+ for tool in zstd tar sha256sum; do
+     command -v $tool >/dev/null || { echo "$tool is required" >&2; exit 1; }
+ done
+@@ -75,6 +80,10 @@ component() {
+     local size sum stamp
+     size=$(stat -c %s "$src")
+     sum=$(sha256sum "$src" | cut -d' ' -f1)
++    if [[ -f $IMAGES/system_ext.vhdx.pair && ( $id == kernel || $id == system_ext ) ]]; then
++        grep -Fxq "$sum  ${target##*/}" "$IMAGES/system_ext.vhdx.pair" ||
++            { echo "$target does not match the system_ext kernel pair" >&2; exit 1; }
++    fi
+     stamp="$id $size $sum"
+     if grep -qxF "$stamp" "$SOURCES" && [[ -f $OUT/$zst ]]; then
+         log "$id: unchanged"
